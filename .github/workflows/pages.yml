@@ -53,13 +53,30 @@ jobs:
       - name: Load
         run: node test/load.js
 
-      # Slower: the no-Worker fallback, the opponent levels, then a full play-through.
+      # Slower: the no-Worker fallback, then a full play-through.
       - name: Thinking without Web Workers
         run: node test/think.js
-      - name: Opponent levels are in the right order
-        run: node test/levels.js
       - name: Smoke
         run: node test/smoke.js
+
+  # test/levels.js plays the opponent levels against each other, four games a
+  # rung. That is a small sample, and the top levels are limited by thinking
+  # time rather than depth, so on a slow or busy runner the stronger level
+  # loses the depth that makes it stronger. It has scored both 100% and 38% on
+  # the same commit here. It is a real signal about the engine and worth
+  # watching, but it is not a reason to refuse to publish a page, so it runs on
+  # its own and does not gate the deploy. Run it locally before touching
+  # search.js or the level definitions.
+  strength:
+    name: Opponent levels (not gating)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Opponent levels are in the right order
+        run: node test/levels.js
 
   build:
     name: Build
