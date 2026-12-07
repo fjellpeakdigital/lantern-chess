@@ -83,6 +83,8 @@ function setHeader(title, back) {
 
 // Element.append() turns a null into the literal text "null"; h() already
 // filters those out, so do the same for anything going straight into main.
+// Player names are typed in, and a couple of status lines are built as HTML.
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function addToMain(...kids) { for (const k of kids.flat(3)) if (k != null && k !== false) main.append(k); }
 function route() {
   if (current && current.destroy) current.destroy();
@@ -95,7 +97,9 @@ function route() {
     case 'learn': current = screenLearn(); break;
     case 'lesson': current = screenLesson(parts[1], parts[2]); break;
     case 'play': current = screenPlaySetup(); break;
-    case 'game': current = screenGame(); break;
+    case 'game': current = screenGame(false); break;
+    case 'friend': current = screenFriendSetup(); break;
+    case 'friendgame': current = screenGame(true); break;
     case 'review': current = screenReview(); break;
     case 'practice':
       if (parts[1] === 'squares') current = screenSquareDrill();
@@ -155,7 +159,7 @@ function openSettings() {
   let armed = false;
   const reset = h('button', { type: 'button', class: 'btn ghost small', onclick: () => {
     if (!armed) { armed = true; reset.textContent = 'Tap again to clear everything'; reset.classList.add('danger'); return; }
-    store.del('done'); store.del('game'); store.del('best-squares'); store.del('best-hunt'); dlg.close(); route();
+    store.del('done'); store.del('game'); store.del('game2'); store.del('best-squares'); store.del('best-hunt'); dlg.close(); route();
   } }, 'Reset progress');
   const note = h('p', { class: 'muted small' });
   const saveBtn = h('button', { type: 'button', class: 'btn ghost small', onclick: saveProgressFile }, 'Save to a file');
@@ -213,6 +217,8 @@ function screenHome() {
   const next = nextLesson();
   const saved = store.get('game', null);
   const ongoing = saved && !saved.over;
+  const friend = store.get('game2', null);
+  const friendOn = friend && !friend.over;
   const tile = (href, title, text, sub, icon) => h('a', { class: 'tile', href },
     h('span', { class: 'tile-icon', html: pieceSvg(icon) }),
     h('span', { class: 'tile-body' }, h('strong', null, title), h('span', null, text), sub ? h('span', { class: 'tile-sub' }, sub) : null));
@@ -234,6 +240,7 @@ function screenHome() {
     h('div', { class: 'tiles' },
       tile('#/learn', 'Lessons', 'Four units: the rules, reading the board, making a plan, spotting danger.', next ? `Next up: ${next.lesson.title}` : 'All done! Revisit any lesson.', WHITE | KNIGHT),
       tile('#/play', 'Play the computer', 'Five levels, from first game to a real fight.', ongoing ? 'You have a game in progress.' : 'The coach explains as you play.', BLACK | KING),
+      tile(friendOn ? '#/friendgame' : '#/friend', 'Play a friend', 'Two players, one screen. Sit across from each other and the board turns round after each move.', friendOn ? 'You have a game in progress.' : null, WHITE | QUEEN),
       tile('#/practice', 'Practice', 'Quick drills: find squares fast and spot pieces in danger.', bestLine(), WHITE | ROOK)));
   return null;
 }
@@ -800,22 +807,24 @@ function renderHint(box, s) {
 // ---------------------------------------------------------------------------
 // Play: setup
 // ---------------------------------------------------------------------------
+// A row of big labelled choices, used wherever a game is being set up.
+function seg(name, options, value, onPick) {
+  const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name });
+  const btns = options.map(([v, label, note]) => {
+    const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === value), class: 'seg-btn' + (v === value ? ' on' : ''), onclick: () => {
+      btns.forEach(x => { x.classList.remove('on'); x.setAttribute('aria-checked', 'false'); });
+      b.classList.add('on'); b.setAttribute('aria-checked', 'true'); onPick(v);
+    } }, h('strong', null, label), note ? h('span', null, note) : null);
+    return b;
+  });
+  wrap.append(...btns);
+  return wrap;
+}
+
 function screenPlaySetup() {
   setHeader('Play the computer', '#/');
   const saved = store.get('game', null);
   const prefs = Object.assign({ color: 'w', level: 0, coach: 'guide' }, store.get('play-prefs', {}));
-  const seg = (name, options, value, onPick) => {
-    const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name });
-    const btns = options.map(([v, label, sub]) => {
-      const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === value), class: 'seg-btn' + (v === value ? ' on' : ''), onclick: () => {
-        btns.forEach(x => { x.classList.remove('on'); x.setAttribute('aria-checked', 'false'); });
-        b.classList.add('on'); b.setAttribute('aria-checked', 'true'); onPick(v);
-      } }, h('strong', null, label), sub ? h('span', null, sub) : null);
-      return b;
-    });
-    wrap.append(...btns);
-    return wrap;
-  };
   addToMain(h('h1', { class: 'page-title' }, 'Play the computer'));
   if (saved && !saved.over) {
     addToMain(h('div', { class: 'card resume' },
@@ -843,14 +852,69 @@ function screenPlaySetup() {
 }
 
 // ---------------------------------------------------------------------------
-// Play: the game
+// Play a friend: setup
+//
+// Two children and one tablet. Chess hides nothing, so there is no need for
+// a 'pass the device' screen between turns -- the only real question is which
+// way up the board should be, and that depends on where they are sitting.
 // ---------------------------------------------------------------------------
-function screenGame() {
-  const saved = store.get('game', null);
-  if (!saved) { go('#/play'); return null; }
-  setHeader(`vs ${LEVELS[saved.level].name}`, '#/play');
+function screenFriendSetup() {
+  setHeader('Play a friend', '#/');
+  const saved = store.get('game2', null);
+  const prefs = Object.assign({ white: '', black: '', flip: true, coach: 'tips' }, store.get('friend-prefs', {}));
+  const nameBox = (key, placeholder, swatch) => {
+    const id = 'nm-' + key;
+    const input = h('input', { type: 'text', id, maxlength: '12', placeholder, autocomplete: 'off', value: prefs[key] || '' });
+    input.oninput = () => { prefs[key] = input.value.trim(); };
+    return h('label', { for: id }, h('span', null, h('span', { class: 'swatch ' + swatch }), placeholder), input);
+  };
+  addToMain(h('h1', { class: 'page-title' }, 'Play a friend'));
+  if (saved && !saved.over) {
+    const who = (saved.names || []).filter(Boolean);
+    addToMain(h('div', { class: 'card resume' },
+      h('div', null, h('strong', null, 'You have a game in progress'),
+        h('p', { class: 'muted' }, (who.length === 2 ? who.join(' vs ') : 'White vs Black') + ' · move ' + (Math.floor((saved.moves || []).length / 2) + 1))),
+      h('a', { class: 'btn primary', href: '#/friendgame' }, 'Continue')));
+  }
+  addToMain(h('div', { class: 'card setup' },
+    h('h2', null, 'Who is playing?'),
+    h('p', { class: 'muted small' }, 'Names are optional. Leave them blank and the board just says White and Black.'),
+    h('div', { class: 'name-row' }, nameBox('white', 'White', 'w'), nameBox('black', 'Black', 'b')),
+    h('h2', null, 'How are you sitting?'),
+    seg('How are you sitting', [
+      [true, 'Facing each other', 'The board turns round after each move, so it is never upside down for the player to move.'],
+      [false, 'Side by side', 'White stays at the bottom. Use Flip board whenever you want.'],
+    ], prefs.flip !== false, v => { prefs.flip = v; }),
+    h('h2', null, 'Coach'),
+    seg('Coach', [
+      ['tips', 'Tips only', 'Points out pieces in danger and talks about the move just played.'],
+      ['guide', 'Guide us', 'Also stops the player on move before a move that gives a piece away.'],
+      ['off', 'Off', 'Just play. Hints still work.'],
+    ], prefs.coach, v => { prefs.coach = v; }),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary big', onclick: () => {
+      store.set('friend-prefs', prefs);
+      store.set('game2', { two: true, names: [prefs.white, prefs.black], flip: prefs.flip !== false, coach: prefs.coach, fen: START_FEN, moves: [], over: false });
+      go('#/friendgame');
+    } }, saved && !saved.over ? 'Start a new game' : 'Start the game'))));
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Play: the game (against the computer, or against the person opposite)
+// ---------------------------------------------------------------------------
+function screenGame(two) {
+  const KEY = two ? 'game2' : 'game';
+  const home = two ? '#/friend' : '#/play';
+  const saved = store.get(KEY, null);
+  if (!saved) { go(home); return null; }
+  setHeader(two ? 'Play a friend' : `vs ${LEVELS[saved.level].name}`, home);
+  // Two people facing each other across a flat tablet: the board turns to
+  // face whoever is to move, so neither of them ever reads it upside down.
+  // Sitting side by side that would only be seasickness, so it is a choice,
+  // and one they can change mid-game without losing the position.
+  let autoFlip = two && saved.flip !== false;
   const board = new Board();
-  board.orient = saved.me; board._layout();
+  board.orient = two ? WHITE : saved.me; board._layout();
   const topBar = h('div', { class: 'player-bar' });
   const botBar = h('div', { class: 'player-bar' });
   const banner = h('div', { class: 'view-banner' });
@@ -870,12 +934,19 @@ function screenGame() {
   const movesBox = h('div', { class: 'moves' });
   panel.append(statusEl, endBox, warnBox, flashBox, hintBox, notesBox, tools, toggles, legendBox, h('h3', { class: 'moves-title' }, 'Moves'), movesBox);
 
+  const saveNow = s => store.set(KEY, two
+    ? { two: true, names: s.names, flip: autoFlip, coach: s.coach, fen: s.startFen, moves: s.history.map(x => uci(x.move)), over: !!s.over }
+    : { me: s.me, level: s.level, coach: s.coach, fen: s.startFen, moves: s.history.map(x => uci(x.move)), over: !!s.over });
   const ses = new PlaySession({
-    fen: saved.fen || START_FEN, me: saved.me, level: saved.level, coach: saved.coach, board,
+    fen: saved.fen || START_FEN, me: saved.me, two: !!two, names: saved.names || null,
+    level: saved.level, coach: saved.coach, board,
     onChange: render,
-    onSave: s => store.set('game', { me: s.me, level: s.level, coach: s.coach, fen: s.startFen, moves: s.history.map(x => uci(x.move)), over: !!s.over }),
+    onSave: saveNow,
   });
   ses.replay(saved.moves || []);
+  // Coming back to a finished game, face the winner: after a live checkmate the
+  // board is already turned their way, and the side to move is the one that lost.
+  if (autoFlip) { board.orient = ses.over && ses.over.winner != null ? ses.over.winner : ses.pos.turn; board._layout(); }
   window.__lanternSession = ses; // handy for testing
 
   function toggle(key, label) {
@@ -892,10 +963,22 @@ function screenGame() {
     toggle('danger', 'Show danger'),
     toggle('safeDots', 'Safe-move colors'),
     toggle('control', 'Control map'),
-    toggle('names', 'Square names'),
-    h('button', { type: 'button', class: 'btn ghost small', onclick: () => { board.setOrient(board.orient ^ 8); render(ses); } }, 'Flip board'));
+    toggle('names', 'Square names'));
+  if (two) {
+    const cb = h('input', { type: 'checkbox', id: 'tg-autoflip' });
+    cb.checked = autoFlip;
+    cb.onchange = () => {
+      autoFlip = cb.checked;
+      const p = store.get('friend-prefs', {}); p.flip = autoFlip; store.set('friend-prefs', p);
+      saveNow(ses);
+      render(ses);
+    };
+    toggles.append(h('label', { class: 'toggle', for: 'tg-autoflip' }, cb, h('span', null, 'Turn the board each move')));
+  }
+  toggles.append(h('button', { type: 'button', class: 'btn ghost small', onclick: () => { board.setOrient(board.orient ^ 8); render(ses); } }, 'Flip board'));
 
-  function bar(el, color, who) {
+  function bar(el, color, who, active) {
+    el.classList.toggle('on', !!active);
     const cl = capturedLists(ses.pos, ses.startFen);
     const lost = cl[color ^ 8]; // pieces this side has captured
     const diff = ses.pos.material(color) - ses.pos.material(color ^ 8);
@@ -908,10 +991,25 @@ function screenGame() {
   function render(s) {
     const { pos, m } = s.boardMarks();
     board.pos = pos; board.marks = m; board.render(s.anim);
+    // Turn the board only once the move has finished sliding, so each player
+    // watches their own move land the right way up before it hands over.
+    if (autoFlip && !s.over && s.viewing == null && board.orient !== s.pos.turn) {
+      const want = s.pos.turn;
+      s.timers.push(setTimeout(() => {
+        if (s.dead || !autoFlip || board.orient === want || s.pos.turn !== want) return;
+        board.el.classList.add('turning');
+        board.setOrient(want);
+        render(s);
+        s.timers.push(setTimeout(() => board.el.classList.remove('turning'), 260));
+      }, s.anim ? 230 : 0));
+    }
     const topColor = board.orient === WHITE ? BLACK : WHITE;
-    const label = c => (c === s.me ? 'You' : `Computer (${LEVELS[s.level].name})`);
-    bar(topBar, topColor, label(topColor));
-    bar(botBar, topColor ^ 8, label(topColor ^ 8));
+    const label = c => (two ? s.nameOf(c) : c === s.me ? 'You' : `Computer (${LEVELS[s.level].name})`);
+    // Only the two-player game marks whose turn it is on the bar. Against the
+    // computer the status line already says it, and there is only one of you.
+    const live = two && !s.over && s.viewing == null;
+    bar(topBar, topColor, label(topColor), live && pos.turn === topColor);
+    bar(botBar, topColor ^ 8, label(topColor ^ 8), live && pos.turn === (topColor ^ 8));
     legendBox.textContent = '';
     const key = (cls, style, text) => h('span', null, h('i', { class: cls, style }), text);
     if (settings.control) legendBox.append(h('div', { class: 'legend', 'aria-label': 'Control map key' },
@@ -924,12 +1022,20 @@ function screenGame() {
     banner.textContent = '';
     if (s.viewing != null) banner.append(h('div', { class: 'viewing' }, h('span', null, `Looking at move ${Math.floor(s.viewing / 2) + 1}`), h('button', { type: 'button', class: 'btn small', onclick: () => { s.viewing = null; render(s); } }, 'Back to the game')));
     // status
-    if (s.over) { statusEl.innerHTML = `<b>${s.over.win ? 'You won!' : s.over.draw ? 'Draw' : 'Game over'}</b>`; recordPractice(); }
+    if (s.over && two) { statusEl.innerHTML = `<b>${s.over.winner != null ? esc(s.nameOf(s.over.winner)) + ' won!' : 'Draw'}</b>`; recordPractice(); }
+    else if (s.over) { statusEl.innerHTML = `<b>${s.over.win ? 'You won!' : s.over.draw ? 'Draw' : 'Game over'}</b>`; recordPractice(); }
     else if (s.thinking) statusEl.innerHTML = '<span class="spinner" aria-hidden="true"></span> The computer is thinking…';
     else if (s.warn) statusEl.innerHTML = '<b>Check this move first</b>';
+    else if (two) statusEl.innerHTML = `<b>${esc(s.nameOf(pos.turn))} to move.</b>` + (pos.inCheck() ? ' In check!' : '');
     else statusEl.innerHTML = pos.inCheck() ? '<b>Your move.</b> You\'re in check!' : '<b>Your move.</b>';
     endBox.textContent = '';
-    if (s.over) endBox.append(h('div', { class: 'note ' + (s.over.win ? 'chance' : 'info') + ' end' },
+    if (s.over && two) endBox.append(h('div', { class: 'note chance end' },
+      h('strong', null, s.over.text),
+      h('p', { class: 'small' }, 'Good game. Take back if you want to play the ending again, or start another.'),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn small primary', onclick: () => { store.set(KEY, { two: true, names: s.names, flip: autoFlip, coach: s.coach, fen: START_FEN, moves: [], over: false }); route(); } }, 'Play again'),
+        h('a', { class: 'btn ghost small', href: '#/friend' }, 'Change players'))));
+    else if (s.over) endBox.append(h('div', { class: 'note ' + (s.over.win ? 'chance' : 'info') + ' end' },
       h('strong', null, s.over.text),
       h('p', { class: 'small' }, s.over.win ? 'Nice work. Try the next level when you\'re ready.' : 'Use Take back to try a different move, or start fresh.'),
       h('div', { class: 'actions' },
@@ -965,7 +1071,7 @@ function screenGame() {
     tools.append(
       h('button', { type: 'button', class: 'btn small', disabled: !!(s.over || s.thinking || s.warn || pos.turn !== s.me || s.viewing != null), onclick: () => s.requestHint() }, s.hint && s.hint.stage === 1 ? 'Show the move' : 'Hint'),
       h('button', { type: 'button', class: 'btn ghost small', disabled: !s.canTakeBack(), onclick: () => { s.focusNote = null; s.takeBack(); } }, 'Take back'),
-      h('button', { type: 'button', class: 'btn ghost small', onclick: () => go('#/play') }, 'New game'));
+      h('button', { type: 'button', class: 'btn ghost small', onclick: () => go(home) }, 'New game'));
     // moves
     movesBox.textContent = '';
     const first = s.startFen.split(' ')[1] === 'w' ? 0 : 1;

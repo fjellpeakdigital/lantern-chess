@@ -10,7 +10,7 @@
 // storage once at startup and tells the player when nothing will be kept,
 // instead of quietly losing their lessons the next time they open it.
 const STORE_PREFIX = 'lantern-chess:';
-const STORE_KEYS = ['settings', 'done', 'game', 'play-prefs', 'best-squares', 'best-hunt', 'days'];
+const STORE_KEYS = ['settings', 'done', 'game', 'game2', 'play-prefs', 'friend-prefs', 'best-squares', 'best-hunt', 'days'];
 const store = {
   mem: {},
   ok: null, // null until probed, then true or false
@@ -105,8 +105,14 @@ const RESULT_TEXT = {
 // One game (or a lesson's mini game) against the computer
 class PlaySession {
   constructor(o) {
-    Object.assign(this, { level: 1, coach: 'guide', goal: null, maxMoves: 0, onChange() {}, onEnd() {}, onSave: null }, o);
+    Object.assign(this, { level: 1, coach: 'guide', goal: null, maxMoves: 0, two: false, names: null, onChange() {}, onEnd() {}, onSave: null }, o);
     this.pos = new Position(o.fen || START_FEN);
+    // Two players sharing one screen: whoever is to move is 'me'. Every rule
+    // written for the single human side -- who may touch a piece, who gets
+    // the hint, whose dangers the coach points out, what Take back undoes --
+    // then follows the turn instead of one fixed colour, and the computer is
+    // never asked for a move because its turn never arrives.
+    if (this.two) Object.defineProperty(this, 'me', { get: () => this.pos.turn, configurable: true });
     this.startFen = this.pos.fen();
     this.history = [];
     this.keys = [this.pos.key()];
@@ -188,10 +194,19 @@ class PlaySession {
     this.anim = null;
     if (this.over) this.onEnd(this);
   }
+  nameOf(color) { return (this.names && this.names[color >> 3]) || colorName(color); }
   setOver(st, lastMove) {
     if (st === 'checkmate') {
-      const iWon = this.pos.turn !== this.me;
-      this.over = { st, win: iWon, text: iWon ? 'Checkmate! You win.' : 'Checkmate. The computer wins this one.' };
+      if (this.two) {
+        // Somebody always wins a game between two people, so checkmate is
+        // good news whichever way it falls: the fanfare plays either way and
+        // the winner is named.
+        const winner = this.pos.turn ^ 8;
+        this.over = { st, win: true, winner, text: 'Checkmate! ' + this.nameOf(winner) + ' wins.' };
+      } else {
+        const iWon = this.pos.turn !== this.me;
+        this.over = { st, win: iWon, text: iWon ? 'Checkmate! You win.' : 'Checkmate. The computer wins this one.' };
+      }
     } else this.over = { st, win: false, draw: true, text: RESULT_TEXT[st] || 'The game is over.' };
   }
   checkGoal(m, mover, st) {
@@ -233,7 +248,7 @@ class PlaySession {
     };
     requestAnimationFrame(() => { this.timers.push(setTimeout(go, 20)); });
   }
-  canTakeBack() { return !this.thinking && this.history.some((h, i) => this.moverOf(i) === this.me); }
+  canTakeBack() { return !this.thinking && (this.two ? this.history.length > 0 : this.history.some((h, i) => this.moverOf(i) === this.me)); }
   takeBack() {
     if (!this.canTakeBack()) return;
     this.warn = null; this.over = null; this.hint = null; this.flash = null; this.viewing = null;

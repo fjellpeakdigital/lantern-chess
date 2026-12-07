@@ -9,7 +9,7 @@ Plain HTML, CSS and JavaScript with no build tools or libraries.
 - test/: `node test/perft.js` (move generation), `node test/hash.js` (Zobrist hashing),
   `node test/coach.js`, `node test/lessons.js`, `node test/goals.js`, `node test/levels.js`
   (the opponent levels are in the right order), `node test/think.js` (the app still works
-  where Web Workers are refused), `node test/hunt-time.js` (how long a Danger hunt position
+  where Web Workers are refused), `node test/two-player.js` (two people on one device), `node test/hunt-time.js` (how long a Danger hunt position
   takes to set up), `node test/smoke.js`
 - test/bench.js: `nodes` for search efficiency, `match` and `timed` to play the working
   tree against a past commit. Both play each opening twice with the engines swapped and
@@ -42,6 +42,29 @@ Five levels. They all search properly; the weaker ones then choose a worse move 
 of the time, by a bounded amount, so they make the kind of mistake a beginner can learn
 to punish rather than playing nonsense. A level never slips past a mate it can see, and
 never slips into being mated.
+
+## Two players, one screen
+
+Play a friend puts two people on the same device. Chess hides nothing, so there is no
+need for a 'pass the device' screen between turns; the only question a shared screen
+really raises is which way up the board should be, and the answer depends on where the
+two of them are sitting. Facing each other across a tablet, the board turns round after
+each move so the player to move never reads it upside down. Side by side, White stays at
+the bottom. Either can be changed mid-game from the toggles under the board.
+
+The turn happens a fifth of a second after the move lands, once the piece has finished
+sliding, so each player watches their own move arrive the right way up before the board
+hands over.
+
+In the code this is one idea: with `two: true`, a PlaySession's `me` becomes a getter
+returning `pos.turn`. Everything written for the single human side -- who may pick up a
+piece, who gets the hint, whose pieces the danger rings are drawn on, what Take back
+undoes -- then follows the turn instead of a fixed colour, and the computer is never asked
+for a move because its turn never arrives. `test/two-player.js` pins that down, including
+that the game against the computer still behaves as it did.
+
+The two games are saved separately (`game` and `game2`), so a game against the computer
+and a game against a friend can both be half-finished at once.
 
 ## Running it
 

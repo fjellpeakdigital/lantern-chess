@@ -213,6 +213,11 @@ table.values td:last-child { text-align: right; font-weight: 700; }
 .swatch.b { background: #34303c; }
 .caps { display: inline-flex; flex-wrap: wrap; align-items: center; }
 .cap-pc { width: 20px; height: 20px; margin-right: -5px; }
+/* Two players on one screen: say whose turn it is where they are looking. */
+.player-bar.on .who { background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 999px; padding: 3px 10px; margin: -3px -4px; }
+/* The board swaps ends in one frame, so a short settle says what happened. */
+@keyframes board-turn { from { transform: scale(.96); opacity: .5; } to { transform: none; opacity: 1; } }
+.board.turning { animation: board-turn .26s ease-out; }
 .cap-pc svg { width: 100%; height: 100%; }
 .cap-pc.b svg { filter: drop-shadow(0 0 1px rgba(255,255,255,.75)) drop-shadow(0 0 1px rgba(255,255,255,.5)); }
 .plus { color: var(--muted); font-size: .9rem; margin-left: 6px; }
@@ -255,6 +260,10 @@ table.values td:last-child { text-align: right; font-weight: 700; }
 .seg-btn { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; min-height: 48px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
 .seg-btn span { color: var(--muted); font-size: .9rem; }
 .seg-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); box-shadow: inset 0 0 0 1px var(--accent); }
+.name-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.name-row label { display: flex; flex-direction: column; gap: 5px; font-weight: 600; }
+.name-row input { font: inherit; min-height: 48px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); }
+.name-row input:focus-visible { border-color: var(--accent); outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* settings */
 dialog.settings { border: 0; border-radius: 16px; padding: 20px; width: min(420px, 92vw); background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
