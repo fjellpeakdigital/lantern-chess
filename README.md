@@ -50,12 +50,22 @@ styles or images of its own, so it works with no network and no server.
 
 ## Where progress is kept
 
-Progress and games are saved in the browser's local storage (keys start with `lantern-chess:`).
+Progress and games are saved in the browser's local storage (keys start with `lantern-chess:`):
+which lessons are done, the game in progress, drill best scores, and the dates something was done.
 
 Browsers do not agree on whether that storage works for a page opened straight from a file:
 Chrome usually allows it, Firefox refuses, and the standard leaves it undefined. Some managed
 school Chromebooks block local files entirely. So the app probes storage once at startup; when it
 cannot save, it says so on the home screen instead of quietly losing the player's lessons.
+
+## What the player sees of their progress
+
+The home screen shows a bar for lessons done and a strip of the last seven days, each day marked
+if anything was done on it. The strip is deliberately not a streak: a streak turns the day you
+miss into a failure, which is the opposite of what the research on children and practice
+suggests. Days with nothing on them pass without comment, and the strip is hidden entirely until
+there is something in it. The lesson list shows a bar per unit, and the drills keep your own best
+score only -- there is nothing anywhere that compares one child with another.
 
 Settings has **Save to a file** and **Load from a file** for carrying progress between computers,
 and as a way to keep it at all where storage is blocked. The file is JSON tagged

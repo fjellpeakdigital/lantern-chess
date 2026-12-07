@@ -7,9 +7,36 @@ const LOGO = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M26 10a6 6 0 
 const ALL_LESSONS = [];
 for (const u of UNITS) for (const l of u.lessons) ALL_LESSONS.push({ unit: u, lesson: l });
 function doneSet() { return store.get('done', {}); }
-function markDone(id) { const d = doneSet(); d[id] = Date.now(); store.set('done', d); }
+function markDone(id) { const d = doneSet(); d[id] = Date.now(); store.set('done', d); recordPractice(); }
 function nextLesson() { const d = doneSet(); return ALL_LESSONS.find(x => !d[x.lesson.id]) || null; }
 
+// Days the child did something, kept as local dates so 'today' means their
+// today. This is not a streak: a streak makes the day you miss into a
+// failure, and nothing here should do that. It just shows the week.
+function todayKey(d) {
+  d = d || new Date();
+  const p2 = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+}
+function recordPractice() {
+  const k = todayKey();
+  const days = store.get('days', []);
+  if (days[days.length - 1] === k) return;
+  if (!days.includes(k)) days.push(k);
+  store.set('days', days.slice(-180));
+}
+// The last seven days, oldest first, each marked done or not.
+function practiceWeek() {
+  const days = new Set(store.get('days', []));
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    out.push({ key: todayKey(d), label: ['S', 'M', 'T', 'W', 'T', 'F', 'S'][d.getDay()],
+      full: d.toLocaleDateString(undefined, { weekday: 'long' }), done: days.has(todayKey(d)), today: i === 0 });
+  }
+  return out;
+}
 let main, headerTitle, backBtn, current = null;
 
 function boot() {
@@ -23,7 +50,7 @@ function boot() {
     h('a', { class: 'brand', href: '#/' }, h('span', { class: 'logo', html: LOGO }), h('span', { class: 'brand-name' }, 'Lantern Chess')),
     headerTitle,
     h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Settings', onclick: openSettings, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.94 4.56-1.67 1.3.04 2.1-2.08.5-1.07 1.81-2.02-.62L12 19.6l-1.14-1.45-2.02.62-1.07-1.81-2.08-.5.04-2.1-1.67-1.3 1.03-1.84L3.06 9.4l1.67-1.3-.04-2.1 2.08-.5 1.07-1.81 2.02.62L12 2.86l1.14 1.45 2.02-.62 1.07 1.81 2.08.5-.04 2.1 1.67 1.3-1.03 1.84z"/></svg>' }));
-  main = h('main', { id: 'main' });
+  main = h('main', { id: 'main', tabindex: '-1' });
   app.append(header, main);
   // Navigation keeps its own record of where we are, so it still works where the
   // address bar can't be changed (for example inside an embedded viewer).
@@ -53,6 +80,9 @@ function setHeader(title, back) {
   if (back) backBtn.setAttribute('href', back);
 }
 
+// Element.append() turns a null into the literal text "null"; h() already
+// filters those out, so do the same for anything going straight into main.
+function addToMain(...kids) { for (const k of kids.flat(3)) if (k != null && k !== false) main.append(k); }
 function route() {
   if (current && current.destroy) current.destroy();
   current = null;
@@ -73,7 +103,10 @@ function route() {
       break;
     default: current = screenHome();
   }
+  if (routed) main.focus();
+  routed = true;
 }
+let routed = false;
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -152,6 +185,27 @@ function openSettings() {
 // ---------------------------------------------------------------------------
 // Home
 // ---------------------------------------------------------------------------
+// A quiet seven-day strip. No count, no streak, no nagging on an empty day.
+function weekStrip() {
+  const week = practiceWeek();
+  if (!week.some(d => d.done)) return null;
+  const n = week.filter(d => d.done).length;
+  return h('section', { class: 'week' },
+    h('span', { class: 'week-label muted small' }, n === 1 ? 'You played once this week' : `You played on ${n} days this week`),
+    h('div', { class: 'week-dots' }, week.map(d => h('span', {
+      class: 'week-dot' + (d.done ? ' on' : '') + (d.today ? ' today' : ''),
+      title: d.full + (d.done ? ': you played' : ''),
+    }, h('span', { class: 'sr-only' }, d.full + (d.done ? ': you played' : ': nothing yet')), h('span', { 'aria-hidden': 'true' }, d.label)))));
+}
+// Your own best scores, shown where you decide what to do next. Yours only:
+// nothing here compares one child with another.
+function bestLine() {
+  const bs = store.get('best-squares', null), bh = store.get('best-hunt', null);
+  const parts = [];
+  if (bs) parts.push(`${bs} squares`);
+  if (bh) parts.push(`${bh} of 10 spotted`);
+  return parts.length ? 'Your best: ' + parts.join(' · ') : null;
+}
 function screenHome() {
   setHeader('', null);
   const d = doneSet(), total = ALL_LESSONS.length, done = ALL_LESSONS.filter(x => d[x.lesson.id]).length;
@@ -161,7 +215,7 @@ function screenHome() {
   const tile = (href, title, text, sub, icon) => h('a', { class: 'tile', href },
     h('span', { class: 'tile-icon', html: pieceSvg(icon) }),
     h('span', { class: 'tile-body' }, h('strong', null, title), h('span', null, text), sub ? h('span', { class: 'tile-sub' }, sub) : null));
-  main.append(
+  addToMain(
     store.ok ? null : h('div', { class: 'storage-warn' },
       h('strong', null, 'Nothing can be saved here.'),
       ' This browser blocks saving when the page is opened straight from a file. You can still play and do every lesson, but your progress goes away when you close the tab. Open Settings to save it to a file first.'),
@@ -169,13 +223,17 @@ function screenHome() {
       h('div', { class: 'hero-logo', html: LOGO }),
       h('h1', null, 'Learn chess with a coach at your side'),
       h('p', null, 'Short lessons teach how the pieces move, how to read the board, how to make a plan and how to spot danger. Then play the computer while the coach warns you before mistakes.'),
+      done ? h('div', { class: 'hero-progress' },
+        h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done, 'aria-label': `${done} of ${total} lessons done` }, h('span', { style: `width:${Math.round((done / total) * 100)}%` })),
+        h('span', { class: 'muted small' }, `${done} of ${total} lessons`)) : null,
       h('div', { class: 'hero-actions' },
         next ? h('a', { class: 'btn primary big', href: `#/lesson/${next.unit.id}/${next.lesson.id}` }, done ? `Continue: ${next.lesson.title}` : 'Start the first lesson') : null,
         h('a', { class: 'btn big' + (next ? '' : ' primary'), href: ongoing ? '#/game' : '#/play' }, ongoing ? 'Continue your game' : 'Play the computer'))),
+    weekStrip(),
     h('div', { class: 'tiles' },
-      tile('#/learn', 'Lessons', `${done} of ${total} lessons done`, next ? `Next up: ${next.lesson.title}` : 'All done! Revisit any lesson.', WHITE | KNIGHT),
-      tile('#/play', 'Play the computer', 'Four levels, from first game to a real fight.', ongoing ? 'You have a game in progress.' : 'The coach explains as you play.', BLACK | KING),
-      tile('#/practice', 'Practice', 'Quick drills: find squares fast and spot pieces in danger.', null, WHITE | ROOK)));
+      tile('#/learn', 'Lessons', 'Four units: the rules, reading the board, making a plan, spotting danger.', next ? `Next up: ${next.lesson.title}` : 'All done! Revisit any lesson.', WHITE | KNIGHT),
+      tile('#/play', 'Play the computer', 'Five levels, from first game to a real fight.', ongoing ? 'You have a game in progress.' : 'The coach explains as you play.', BLACK | KING),
+      tile('#/practice', 'Practice', 'Quick drills: find squares fast and spot pieces in danger.', bestLine(), WHITE | ROOK)));
   return null;
 }
 
@@ -185,14 +243,16 @@ function screenHome() {
 function screenLearn() {
   setHeader('Lessons', '#/');
   const d = doneSet();
-  main.append(h('h1', { class: 'page-title' }, 'Lessons'));
+  addToMain(h('h1', { class: 'page-title' }, 'Lessons'));
   UNITS.forEach((u, ui) => {
     const n = u.lessons.filter(l => d[l.id]).length;
-    main.append(h('section', { class: 'unit' },
+    addToMain(h('section', { class: 'unit' },
       h('div', { class: 'unit-head' },
         h('span', { class: 'unit-num' }, ui + 1),
         h('div', null, h('h2', null, u.title), h('p', { class: 'muted' }, u.blurb)),
         h('span', { class: 'unit-count' + (n === u.lessons.length ? ' all' : '') }, `${n}/${u.lessons.length}`)),
+      h('div', { class: 'bar unit-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': u.lessons.length, 'aria-valuenow': n, 'aria-label': `${u.title}: ${n} of ${u.lessons.length} done` },
+        h('span', { class: n === u.lessons.length ? 'all' : '', style: `width:${Math.round((n / u.lessons.length) * 100)}%` })),
       h('ol', { class: 'lesson-list' }, u.lessons.map(l => h('li', null,
         h('a', { href: `#/lesson/${u.id}/${l.id}`, class: (d[l.id] ? 'done' : '') + (l.check ? ' is-check' : '') },
           h('span', { class: 'tick', 'aria-hidden': 'true', html: d[l.id] ? '&#10003;' : '' }),
@@ -214,7 +274,7 @@ function screenLesson(uid, lid) {
   const panel = h('section', { class: 'panel', 'aria-live': 'polite' });
   const below = h('div', { class: 'below-board' });
   main.className = 'with-board';
-  main.append(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el, below), panel));
+  addToMain(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el, below), panel));
   let idx = 0, runner = null;
   const S = { board, panel, below };
 
@@ -264,10 +324,17 @@ function screenLesson(uid, lid) {
     const nxt = ALL_LESSONS[pos + 1];
     panel.textContent = ''; below.textContent = '';
     board.marks = {}; board.render();
+    const d = doneSet();
+    const unitLeft = unit.lessons.filter(l => !d[l.id]).length;
+    const total = ALL_LESSONS.length, doneN = ALL_LESSONS.filter(x => d[x.lesson.id]).length;
     panel.append(h('div', { class: 'complete' },
       h('div', { class: 'complete-logo', html: LOGO }),
-      h('h2', null, lesson.check ? 'Check passed!' : 'Lesson complete!'),
-      h('p', null, lesson.check ? `You showed you can do everything in "${unit.title}".` : `You finished "${lesson.title}".`),
+      h('h2', null, unitLeft === 0 ? `${unit.title}: all done!` : lesson.check ? 'Check passed!' : 'Lesson complete!'),
+      h('p', null, unitLeft === 0 ? `Every lesson in "${unit.title}" is finished.` : lesson.check ? `You showed you can do everything in "${unit.title}".` : `You finished "${lesson.title}".`),
+      h('div', { class: 'complete-bar' },
+        h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': doneN, 'aria-label': `${doneN} of ${total} lessons done` },
+          h('span', { class: doneN === total ? 'all' : '', style: `width:${Math.round((doneN / total) * 100)}%` })),
+        h('span', { class: 'muted small' }, doneN === total ? 'Every lesson done.' : `${doneN} of ${total} lessons`)),
       h('div', { class: 'actions' },
         nxt ? h('a', { class: 'btn primary', href: `#/lesson/${nxt.unit.id}/${nxt.lesson.id}` }, `Next: ${nxt.lesson.title}`) : h('a', { class: 'btn primary', href: '#/play' }, 'Play a game'),
         h('a', { class: 'btn ghost', href: '#/learn' }, 'All lessons'))));
@@ -748,13 +815,13 @@ function screenPlaySetup() {
     wrap.append(...btns);
     return wrap;
   };
-  main.append(h('h1', { class: 'page-title' }, 'Play the computer'));
+  addToMain(h('h1', { class: 'page-title' }, 'Play the computer'));
   if (saved && !saved.over) {
-    main.append(h('div', { class: 'card resume' },
+    addToMain(h('div', { class: 'card resume' },
       h('div', null, h('strong', null, 'You have a game in progress'), h('p', { class: 'muted' }, `${saved.me === WHITE ? 'White' : 'Black'} vs ${LEVELS[saved.level].name} · move ${Math.floor((saved.moves || []).length / 2) + 1}`)),
       h('a', { class: 'btn primary', href: '#/game' }, 'Continue')));
   }
-  main.append(h('div', { class: 'card setup' },
+  addToMain(h('div', { class: 'card setup' },
     h('h2', null, 'You play'),
     seg('Your color', [['w', 'White', 'You move first'], ['b', 'Black', 'Computer moves first'], ['r', 'Random', null]], prefs.color, v => { prefs.color = v; }),
     h('h2', null, 'Computer level'),
@@ -788,7 +855,7 @@ function screenGame() {
   const banner = h('div', { class: 'view-banner' });
   const panel = h('section', { class: 'panel game-panel' });
   main.className = 'with-board';
-  main.append(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, topBar, board.el, botBar, banner), panel));
+  addToMain(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, topBar, board.el, botBar, banner), panel));
 
   const statusEl = h('div', { class: 'status', role: 'status' });
   const endBox = h('div');
@@ -856,7 +923,7 @@ function screenGame() {
     banner.textContent = '';
     if (s.viewing != null) banner.append(h('div', { class: 'viewing' }, h('span', null, `Looking at move ${Math.floor(s.viewing / 2) + 1}`), h('button', { type: 'button', class: 'btn small', onclick: () => { s.viewing = null; render(s); } }, 'Back to the game')));
     // status
-    if (s.over) statusEl.innerHTML = `<b>${s.over.win ? 'You won!' : s.over.draw ? 'Draw' : 'Game over'}</b>`;
+    if (s.over) { statusEl.innerHTML = `<b>${s.over.win ? 'You won!' : s.over.draw ? 'Draw' : 'Game over'}</b>`; recordPractice(); }
     else if (s.thinking) statusEl.innerHTML = '<span class="spinner" aria-hidden="true"></span> The computer is thinking…';
     else if (s.warn) statusEl.innerHTML = '<b>Check this move first</b>';
     else statusEl.innerHTML = pos.inCheck() ? '<b>Your move.</b> You\'re in check!' : '<b>Your move.</b>';
@@ -964,10 +1031,10 @@ function screenReview() {
   const board = new Board();
   const panel = h('section', { class: 'panel' });
   main.className = 'with-board';
-  main.append(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
+  addToMain(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
 
-  const bar = h('div', { class: 'review-progress' }, h('span'));
-  const head = h('div', { class: 'review-head' });
+  const bar = h('div', { class: 'review-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': mine.length }, h('span'));
+  const head = h('div', { class: 'review-head', role: 'status' });
   const list = h('div', { class: 'review-list' });
   panel.append(head, bar, list);
 
@@ -992,6 +1059,7 @@ function screenReview() {
     if (scanned < mine.length) {
       head.append(h('p', { class: 'muted' }, `Looking over your ${mine.length} moves…`));
       bar.firstChild.style.width = Math.round((scanned / Math.max(1, mine.length)) * 100) + '%';
+      bar.setAttribute('aria-valuenow', scanned);
       return;
     }
     bar.style.display = 'none';
@@ -1046,7 +1114,7 @@ function screenReview() {
 function screenPractice() {
   setHeader('Practice', '#/');
   const bs = store.get('best-squares', null), bh = store.get('best-hunt', null);
-  main.append(h('h1', { class: 'page-title' }, 'Practice'),
+  addToMain(h('h1', { class: 'page-title' }, 'Practice'),
     h('div', { class: 'tiles' },
       h('a', { class: 'tile', href: '#/practice/squares' }, h('span', { class: 'tile-icon', html: pieceSvg(WHITE | KING) }),
         h('span', { class: 'tile-body' }, h('strong', null, 'Find the square'), h('span', null, 'How many squares can you find in 60 seconds?'), bs != null ? h('span', { class: 'tile-sub' }, `Your best: ${bs}`) : null)),
@@ -1060,7 +1128,7 @@ function screenSquareDrill() {
   const board = new Board();
   const panel = h('section', { class: 'panel' });
   main.className = 'with-board';
-  main.append(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
+  addToMain(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
   const pos = new Position(EMPTY_FEN);
   let running = false, score = 0, misses = 0, target = 0, endAt = 0, tick = 0, timer = 0, side = WHITE, labels = false;
   const tint = {};
@@ -1095,11 +1163,13 @@ function screenSquareDrill() {
   const stopRun = () => {
     running = false; clearInterval(tick);
     const best = store.get('best-squares', 0);
+    const isBest = score > best && score > 0;
     if (score > best) store.set('best-squares', score);
+    recordPractice();
     Sound.play('end');
     prompt.textContent = `${score} square${score === 1 ? '' : 's'}!`;
     clock.textContent = '';
-    fb.className = 'feedback ok';
+    fb.className = 'feedback ok' + (isBest ? ' is-best' : '');
     fb.textContent = (score > best ? 'A new best score. ' : `Your best is ${Math.max(best, score)}. `) + (misses ? `${misses} miss${misses === 1 ? '' : 'es'}.` : 'No misses!');
     setup();
   };
@@ -1147,7 +1217,7 @@ function screenHunt() {
   const board = new Board();
   const panel = h('section', { class: 'panel' });
   main.className = 'with-board';
-  main.append(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
+  addToMain(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
   const ROUNDS = 10;
   let round = 0, score = 0, cur = null, solved = false, tries = 0, timer = 0, dead = false;
   const head = h('div', { class: 'kicker' });
@@ -1181,11 +1251,13 @@ function screenHunt() {
     cur = null; extra = {};
     for (const k in tint) delete tint[k];
     const best = store.get('best-hunt', 0);
+    const isBest = score > best && score > 0;
     if (score > best) store.set('best-hunt', score);
+    recordPractice();
     Sound.play('end');
     head.textContent = 'Finished';
     prompt.textContent = `You scored ${score} of ${ROUNDS}.`;
-    fb.className = 'feedback ok';
+    fb.className = 'feedback ok' + (isBest ? ' is-best' : '');
     fb.textContent = score > best ? 'A new best score!' : `Your best is ${Math.max(best, score)} of ${ROUNDS}.`;
     actions.textContent = '';
     actions.append(h('button', { type: 'button', class: 'btn primary', onclick: () => { round = 0; score = 0; next(); } }, 'Play again'), h('a', { class: 'btn ghost', href: '#/practice' }, 'Back to practice'));

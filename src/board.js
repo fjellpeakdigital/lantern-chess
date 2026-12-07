@@ -142,7 +142,7 @@ class Board {
     this.marks = {};
     this.handlers = {};
     this.el = h('div', { class: 'board' });
-    this.sqLayer = h('div', { class: 'squares', role: 'grid', 'aria-label': 'Chess board' });
+    this.sqLayer = h('div', { class: 'squares', role: 'group', 'aria-label': 'Chess board. Use the arrow keys to move between squares.' });
     this.pcLayer = h('div', { class: 'pieces' });
     this.svg = document.createElementNS(NS, 'svg');
     this.svg.setAttribute('viewBox', '0 0 800 800');
@@ -183,15 +183,24 @@ class Board {
   }
   _key(e, s) {
     const dirs = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      const far = (e.key === 'Home') === (this.orient === WHITE) ? 0 : 7;
+      this._focus((s >> 3) * 8 + far);
+      return;
+    }
     const d = dirs[e.key];
     if (!d) return;
     e.preventDefault();
     let dr = d[0], df = d[1];
     if (this.orient === BLACK) { dr = -dr; df = -df; }
     const r = Math.min(7, Math.max(0, (s >> 3) + dr)), f = Math.min(7, Math.max(0, (s & 7) + df));
-    this.focusSq = r * 8 + f;
-    this.squares.forEach((b, i) => b.setAttribute('tabindex', i === this.focusSq ? '0' : '-1'));
-    this.squares[this.focusSq].focus();
+    this._focus(r * 8 + f);
+  }
+  _focus(sq) {
+    this.focusSq = sq;
+    this.squares.forEach((b, i) => b.setAttribute('tabindex', i === sq ? '0' : '-1'));
+    this.squares[sq].focus();
   }
   _down(e) {
     if (e.button !== 0 || this.overlay.classList.contains('on')) return;

@@ -10,7 +10,7 @@
 // storage once at startup and tells the player when nothing will be kept,
 // instead of quietly losing their lessons the next time they open it.
 const STORE_PREFIX = 'lantern-chess:';
-const STORE_KEYS = ['settings', 'done', 'game', 'play-prefs', 'best-squares', 'best-hunt'];
+const STORE_KEYS = ['settings', 'done', 'game', 'play-prefs', 'best-squares', 'best-hunt', 'days'];
 const store = {
   mem: {},
   ok: null, // null until probed, then true or false

@@ -288,3 +288,44 @@ select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1.5px so
 @media (prefers-reduced-motion: reduce) { .lantern.lit, .spinner { animation: none; } * { transition: none !important; } }
 
 .btn.danger { color: #fff; background: #c8372d; border-color: #c8372d; }
+
+/* progress bars and the practice week */
+.bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.bar > span { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .5s cubic-bezier(.2,.8,.3,1); }
+.bar > span.all { background: var(--good); }
+.hero-progress { display: flex; align-items: center; gap: 10px; max-width: 340px; margin: 16px auto 0; }
+.hero-progress .bar { flex: 1; }
+.hero-progress .small { white-space: nowrap; }
+.unit-bar { margin: 6px 0 14px; }
+
+.week { max-width: 720px; margin: 22px auto 0; display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.week-dots { display: flex; gap: 6px; }
+.week-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: .8rem; font-weight: 700;
+  background: var(--card); border: 1.5px solid var(--line); color: var(--muted); }
+.week-dot.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.week-dot.today { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+
+/* finishing something */
+.complete-bar { display: flex; align-items: center; gap: 10px; max-width: 300px; margin: 0 auto 18px; }
+.complete-bar .bar { flex: 1; }
+.complete-bar .small { white-space: nowrap; }
+@keyframes pop-in { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes rise-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes glow-pulse { 0%, 100% { filter: drop-shadow(0 0 12px rgba(243,195,90,.7)); } 50% { filter: drop-shadow(0 0 26px rgba(243,195,90,.95)); } }
+.complete-logo svg { animation: pop-in .5s cubic-bezier(.2,1.4,.4,1) both, glow-pulse 2.6s ease-in-out .5s infinite; }
+.complete h2 { animation: rise-in .35s ease-out .15s both; }
+.complete > p { animation: rise-in .35s ease-out .25s both; }
+.complete-bar { animation: rise-in .35s ease-out .35s both; }
+.complete .actions { animation: rise-in .35s ease-out .45s both; }
+.feedback.is-best { animation: pop-in .4s cubic-bezier(.2,1.4,.4,1) both; }
+
+/* Nobody should be made queasy by a reward. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}
+
+/* Programmatic focus on the page region after navigation should not draw a ring. */
+main:focus { outline: none; }
