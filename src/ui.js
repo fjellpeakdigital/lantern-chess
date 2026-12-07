@@ -65,6 +65,7 @@ function route() {
     case 'lesson': current = screenLesson(parts[1], parts[2]); break;
     case 'play': current = screenPlaySetup(); break;
     case 'game': current = screenGame(); break;
+    case 'review': current = screenReview(); break;
     case 'practice':
       if (parts[1] === 'squares') current = screenSquareDrill();
       else if (parts[1] === 'hunt') current = screenHunt();
@@ -864,7 +865,8 @@ function screenGame() {
       h('strong', null, s.over.text),
       h('p', { class: 'small' }, s.over.win ? 'Nice work. Try the next level when you\'re ready.' : 'Use Take back to try a different move, or start fresh.'),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'btn primary small', onclick: () => { store.set('game', { me: s.me, level: s.level, coach: s.coach, fen: START_FEN, moves: [], over: false }); route(); } }, 'Play again'),
+        h('a', { class: 'btn small' + (s.over.win ? ' ghost' : ' primary'), href: '#/review' }, 'Look back at this game'),
+        h('button', { type: 'button', class: 'btn small' + (s.over.win ? ' primary' : ''), onclick: () => { store.set('game', { me: s.me, level: s.level, coach: s.coach, fen: START_FEN, moves: [], over: false }); route(); } }, 'Play again'),
         h('a', { class: 'btn ghost small', href: '#/play' }, 'Change settings'))));
     flashBox.className = 'feedback' + (s.flash ? ' ' + s.flash.kind : '');
     flashBox.textContent = s.flash ? s.flash.text : '';
@@ -922,6 +924,125 @@ function screenGame() {
 // ---------------------------------------------------------------------------
 // Practice
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Looking back at a finished game
+//
+// Going back over your own mistakes is one of the few things that reliably
+// makes a player better, and it is exactly what a child on their own will not
+// do. The coach already knows how to judge a move before it is played, so the
+// review simply asks it the same question about every move you actually made.
+// ---------------------------------------------------------------------------
+// The coach's wording is written to stop a move before it happens. After the
+// game that reads oddly, so the review restates it in the past.
+const REVIEW_TITLE = {
+  'missed-mate': 'You had checkmate here',
+  stalemate: 'This would have thrown the win away',
+};
+function pastTense(text) {
+  let t = String(text || '').replace(/^If you play [^:]+: /, '');
+  t = t.replace(/\s*Want to take [^?]*\?\s*$/, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function screenReview() {
+  const saved = store.get('game', null);
+  if (!saved || !saved.moves || !saved.moves.length) { go('#/'); return null; }
+  setHeader('Game review', '#/game');
+
+  const me = saved.me;
+  // Replay the game, keeping the position before each move.
+  const pos = new Position(saved.fen || START_FEN);
+  const plies = [];
+  for (const u of saved.moves) {
+    const m = pos.moveFromUci(u);
+    if (!m) break;
+    const before = pos.clone();
+    plies.push({ before, move: m, san: before.san(m), mover: before.turn, num: Math.floor(plies.length / 2) + 1 });
+    pos.make(m);
+  }
+  const mine = plies.filter(p => p.mover === me);
+
+  const board = new Board();
+  const panel = h('section', { class: 'panel' });
+  main.className = 'with-board';
+  main.append(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
+
+  const bar = h('div', { class: 'review-progress' }, h('span'));
+  const head = h('div', { class: 'review-head' });
+  const list = h('div', { class: 'review-list' });
+  panel.append(head, bar, list);
+
+  const findings = [];
+  let scanned = 0, dead = false, timer = 0;
+
+  const showMoment = (f, el) => {
+    [...list.querySelectorAll('.moment')].forEach(x => x.classList.remove('on'));
+    if (el) el.classList.add('on');
+    const after = f.ply.before.clone();
+    after.make(f.ply.move);
+    board.pos = after;
+    board.marks = {
+      last: [f.ply.move.from, f.ply.move.to],
+      arrows: (f.warn.arrows || []).map(a => [a[0], a[1], a[2] || 'r']),
+    };
+    board.render();
+  };
+
+  const paintHead = () => {
+    head.textContent = '';
+    if (scanned < mine.length) {
+      head.append(h('p', { class: 'muted' }, `Looking over your ${mine.length} moves…`));
+      bar.firstChild.style.width = Math.round((scanned / Math.max(1, mine.length)) * 100) + '%';
+      return;
+    }
+    bar.style.display = 'none';
+    if (!findings.length) {
+      head.append(
+        h('h2', null, 'Nothing went badly wrong'),
+        h('p', null, `Across ${mine.length} moves the coach did not find a move that gave anything away. That is a clean game.`));
+      return;
+    }
+    const n = findings.length;
+    head.append(
+      h('h2', null, n === 1 ? 'One moment to look at' : `${n} moments to look at`),
+      h('p', null, 'These are the moves where something was given away, or a chance was missed. Tap one to see the board.'));
+  };
+
+  const addFinding = f => {
+    const el = h('button', { type: 'button', class: 'moment' },
+      h('span', { class: 'moment-move' }, `${f.ply.num}. ${f.ply.san}`),
+      h('span', { class: 'moment-text' }, REVIEW_TITLE[f.warn.kind] || 'This gave something away'),
+      h('span', { class: 'moment-why muted small' }, pastTense(f.warn.text)));
+    el.onclick = () => showMoment(f, el);
+    list.append(el);
+    if (findings.length === 1) showMoment(f, el);
+  };
+
+  // One move per tick, so the page stays alive while the coach thinks.
+  const step = () => {
+    if (dead) return;
+    if (scanned >= mine.length) { paintHead(); return; }
+    const ply = mine[scanned++];
+    let warn = null;
+    try { warn = checkMove(ply.before, ply.move, me); } catch (e) { warn = null; }
+    if (warn) { findings.push({ ply, warn }); addFinding(findings[findings.length - 1]); }
+    paintHead();
+    timer = setTimeout(step, 0);
+  };
+
+  board.pos = plies.length ? plies[0].before : new Position(saved.fen || START_FEN);
+  board.orient = me;
+  board._layout();
+  board.render();
+  paintHead();
+  timer = setTimeout(step, 30);
+
+  panel.append(h('div', { class: 'actions' },
+    h('a', { class: 'btn', href: '#/game' }, 'Back to the game'),
+    h('a', { class: 'btn ghost', href: '#/play' }, 'New game')));
+
+  return { destroy() { dead = true; clearTimeout(timer); } };
+}
+
 function screenPractice() {
   setHeader('Practice', '#/');
   const bs = store.get('best-squares', null), bh = store.get('best-hunt', null);

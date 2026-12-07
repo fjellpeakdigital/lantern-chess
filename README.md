@@ -24,6 +24,16 @@ this folder or from the path in `MIN_MODULES`. Without them the command fails. T
 differ in size only (roughly 150 KB minified against 200 KB plain); both are a single file that
 needs nothing else.
 
+## Lessons
+
+4 units, 31 lessons. Each unit ends in a check whose steps cannot be skipped: they offer
+"Show me" instead, so a child is never stuck but cannot walk past a skill. Some steps ask
+the learner to predict what a move will do before the board plays it out.
+
+When a game ends, "Look back at this game" runs every move the player made back through the
+same coach that would have warned them live, and lists the moments where something was given
+away or a chance was missed.
+
 ## The computer opponent
 
 Five levels. They all search properly; the weaker ones then choose a worse move some

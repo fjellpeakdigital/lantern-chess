@@ -268,6 +268,17 @@ select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1.5px so
 .check-badge { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; background: color-mix(in srgb, var(--accent) 22%, var(--card)); color: var(--accent-strong); border: 1px solid var(--accent); }
 .lesson-list a.is-check span:nth-child(2) { font-weight: 650; }
 .gate-note { align-self: center; }
+
+/* looking back at a finished game */
+.review-head h2 { margin-bottom: .25em; }
+.review-progress { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 10px 0 14px; }
+.review-progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+.review-list { display: flex; flex-direction: column; gap: 8px; }
+.moment { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.moment:hover { border-color: var(--accent); }
+.moment.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); box-shadow: inset 0 0 0 1px var(--accent); }
+.moment-move { font-weight: 700; font-variant-numeric: tabular-nums; }
+.moment-text { font-weight: 600; }
 .warn-text { color: var(--bad); }
 
 /* shown when the browser refuses to save anything (page opened as a local file) */
