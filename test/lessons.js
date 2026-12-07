@@ -28,6 +28,20 @@ for (const u of E.UNITS) for (const l of u.lessons) l.steps.forEach((s, i) => {
     if (!a.length) fail(where, 'empty answer');
   } else if (t.type === 'choice') {
     if (t.options.filter(o => o.ok).length !== 1) fail(where, 'choice needs exactly one ok');
+  } else if (t.type === 'predict') {
+    if (t.options.filter(o => o.ok).length !== 1) fail(where, 'predict needs exactly one ok');
+    const legal = pos.legalMoves();
+    const plain = x => String(x).replace(/[+#]/g, '');
+    const mv = legal.find(m => plain(pos.san(m, legal)) === plain(t.move));
+    if (!mv) return fail(where, 'predict move not legal: ' + t.move);
+    let line = t.move;
+    if (t.reply) {
+      const a2 = pos.clone(); a2.make(mv);
+      const rl = a2.legalMoves();
+      if (!rl.find(m => plain(a2.san(m, rl)) === plain(t.reply))) return fail(where, 'predict reply not legal: ' + t.reply);
+      line += ' ' + t.reply;
+    }
+    console.log(where, 'predict', line);
   } else if (t.type === 'play') {
     console.log(where, 'play', t.goal, 'level', t.level, 'max', t.maxMoves);
   } else if (!['info','find','name'].includes(t.type)) fail(where, 'unknown type ' + t.type);

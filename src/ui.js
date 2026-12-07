@@ -300,7 +300,7 @@ function makeRunner(ctx) {
   const t = step.task;
   const orient = step.orient === 'b' ? BLACK : WHITE;
   ctx.board.orient = orient; ctx.board._layout();
-  const R = { info: runInfo, choice: runChoice, pick: runPick, squares: runSquares, move: runMove, targets: runTargets, find: runFind, name: runName, play: runPlay }[t.type] || runInfo;
+  const R = { info: runInfo, choice: runChoice, predict: runPredict, pick: runPick, squares: runSquares, move: runMove, targets: runTargets, find: runFind, name: runName, play: runPlay }[t.type] || runInfo;
   return R(ctx, t);
 }
 
@@ -337,6 +337,80 @@ function runChoice(ctx, t) {
   list.append(...btns);
   ctx.task.append(list);
   return null;
+}
+
+// Predict, then watch it happen.
+//
+// The coach normally warns a player before a mistake. That is the right thing
+// during a game, but it means the child is told the answer before they have
+// had to think of one. Here the order is reversed: commit to what you think a
+// move will do, and only then does the board play it out. Being wrong in front
+// of a board that then shows you why is the part that sticks.
+function runPredict(ctx, t) {
+  const pos = new Position(ctx.step.fen);
+  const legal = pos.legalMoves();
+  const plain = s => String(s).replace(/[+#]/g, '');
+  const mv = legal.find(m => plain(pos.san(m, legal)) === plain(t.move));
+  const base = stepMarks(ctx.step, pos);
+  const shown = Object.assign({}, base, { arrows: base.arrows.concat(mv ? [[mv.from, mv.to, 'a']] : []) });
+  ctx.board.handlers = {};
+  ctx.board.pos = pos;
+  ctx.board.marks = shown;
+  ctx.board.render();
+
+  ctx.task.append(h('p', { class: 'question' }, t.q || `${colorName(pos.turn)} plays ${t.move}. What happens?`));
+  let revealed = false;
+  ctx.timers = ctx.timers || [];
+  const reveal = () => {
+    if (revealed || !mv) return;
+    revealed = true;
+    const after = pos.clone();
+    after.make(mv);
+    const marks = { arrows: [[mv.from, mv.to, 'a']], rings: [{ sq: mv.to, c: 'a' }] };
+    ctx.board.pos = after;
+    ctx.board.marks = marks;
+    ctx.board.render(moveAnim(mv));
+    // Where a step names the opponent's answer, play that too after a beat:
+    // the punishment is the half of it worth seeing.
+    if (t.reply) {
+      const rl = after.legalMoves();
+      const rm = rl.find(m => plain(after.san(m, rl)) === plain(t.reply));
+      if (rm) ctx.timers.push(setTimeout(() => {
+        const after2 = after.clone();
+        after2.make(rm);
+        ctx.board.pos = after2;
+        ctx.board.marks = { arrows: [[rm.from, rm.to, 'r']], rings: [{ sq: rm.to, c: 'r' }] };
+        ctx.board.render(moveAnim(rm));
+      }, 900));
+    }
+  };
+  const list = h('div', { class: 'choices' });
+  const btns = t.options.map(o => {
+    const b = h('button', { type: 'button', class: 'choice', onclick: () => {
+      btns.forEach(x => x.classList.remove('picked-bad'));
+      if (o.ok) {
+        b.classList.add('picked-ok');
+        btns.forEach(x => { x.disabled = true; });
+        reveal();
+        ctx.complete(o.why);
+      } else {
+        b.classList.add('picked-bad');
+        ctx.feedback(o.why, 'bad');
+        Sound.play('bad');
+      }
+    } }, o.t);
+    return b;
+  });
+  list.append(...btns);
+  ctx.task.append(list);
+  // A way through for a child who is stuck, which still shows them the answer.
+  ctx.extra.push(h('button', { type: 'button', class: 'btn ghost small', onclick: () => {
+    const right = t.options.find(o => o.ok);
+    btns.forEach((x, i) => { x.disabled = true; if (t.options[i].ok) x.classList.add('picked-ok'); });
+    reveal();
+    ctx.complete(right ? right.why : '');
+  } }, 'Show me'));
+  return { destroy() { ctx.timers.forEach(clearTimeout); ctx.timers.length = 0; } };
 }
 
 function runPick(ctx, t) {

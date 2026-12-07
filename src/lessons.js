@@ -321,6 +321,11 @@ const UNITS = [
             { t: 'Yes', why: 'The pawn on d6 protects e5. After Nxe5 dxe5 you\'ve traded a 3-point knight for a 1-point pawn.' },
             { t: 'No: the pawn on d6 would capture my knight', ok: true, why: 'Right. You\'d lose 3 points to win 1.' },
           ] } },
+          { fen: '4k3/8/3p4/4p3/8/5N2/8/4K3 w - - 0 1', text: '<p>Say what you think will happen <i>before</i> you look. Then watch the board play it out.</p>', task: { type: 'predict', move: 'Nxe5', reply: 'dxe5', q: 'White plays Nxe5. What happens?', options: [
+            { t: 'White wins a free pawn', why: 'Count the defenders first. Which black piece is watching e5?' },
+            { t: 'Black plays dxe5, and White has lost a knight for a pawn', ok: true, why: 'Watch it happen. A knight is worth 3 and a pawn is worth 1, so that capture cost White 2 points. Counting the defenders before you capture is the whole trick.' },
+            { t: 'Nothing much: the knight comes back next move', why: 'Once the pawn has captured the knight, it is off the board for good. There is no coming back.' },
+          ] } },
           { fen: 'r2qk2r/ppp2ppp/2n5/4p3/2B1n3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 0 1', text: '<p>You can make three different captures here, but only one wins material. Find it.</p>', task: { type: 'move', rules: ['wins'], ok: 'dxe4 wins a whole knight, because nothing protects it. Nxe5 would lose your knight to Nxe5, and Bxf7+ gives up your bishop for a pawn.' } },
         ]
       },
@@ -384,6 +389,11 @@ const UNITS = [
         id: 'hanging', title: 'Hanging pieces', steps: [
           { fen: 'r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5', text: '<p>A <b>hanging</b> piece is one that\'s attacked and not protected enough, so it can be taken for free.</p><p>Most beginner games are decided by hanging pieces. Get in the habit of checking both sides\' pieces every move.</p>', task: { type: 'info' } },
           { fen: 'r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5', text: '<p>One of your pieces is hanging. Tap it.</p>', task: { type: 'pick', answer: { hanging: 'w' }, ok: 'The knight on e5. The pawn on d6 and the knight on c6 both attack it, and nothing protects it.', wrong: 'That piece is safe for now. Look for one that\'s attacked and has no protection.' } },
+          { fen: 'r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5', text: '<p>Suppose White ignores it and pushes a pawn on the far side of the board instead.</p>', task: { type: 'predict', move: 'a3', reply: 'dxe5', q: 'White plays a3 and leaves the knight where it is. What does Black do?', options: [
+            { t: 'Black takes the knight and wins a whole piece', ok: true, why: 'Three points gone, for nothing. This is how most beginner games are really decided: not by clever plans, but by pieces left where they can be taken.' },
+            { t: 'Black has to deal with the pawn on a3', why: 'A pawn on a3 threatens nothing at all. Black is free to take the knight.' },
+            { t: 'Black cannot take it, because the knight is protected', why: 'Look for a white piece that could capture back on e5. There is not one.' },
+          ] } },
           { fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/1P2P3/3P1N2/P1P2PPP/RNBQKB1R w KQkq - 0 5', text: '<p>Now check Black\'s pieces. Which one can you win? Tap it.</p>', task: { type: 'pick', answer: { hanging: 'b' }, ok: 'The bishop on c5. Your pawn on b4 attacks it, and nothing protects it.', wrong: 'That one is safe. Look for a black piece one of your pieces attacks.' } },
           { fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/1P2P3/3P1N2/P1P2PPP/RNBQKB1R w KQkq - 0 5', text: '<p>Take it.</p>', task: { type: 'move', rules: ['wins'], ok: 'A free bishop.' } },
           { fen: 'rnbqkbnr/pppp1ppp/8/8/4p3/2N2N2/PPPPPPPP/R1BQKB1R w KQkq - 0 3', marks: { arrows: [['e4', 'f3', 'r']] }, text: '<p>Black\'s pawn just attacked your knight on f3. Save it: move it to a safe square, or find something even better.</p>', task: { type: 'move', rules: ['noHanging'], ok: 'Your knight is safe.' } },
@@ -408,6 +418,11 @@ const UNITS = [
         id: 'forks', title: 'Forks', steps: [
           { fen: 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', text: '<p>A <b>fork</b> is one piece attacking two or more enemy pieces at once. Your opponent can usually save only one.</p><p>Knights are famous for forks, but any piece can fork, even a pawn.</p>', task: { type: 'info' } },
           { fen: 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', text: '<p>Find the knight move that attacks Black\'s king and rook at the same time.</p>', task: { type: 'move', rules: ['fork'], ok: 'Nc7+! Black must save the king, and then you take the rook.' } },
+          { fen: 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', text: '<p>Before you play it again, say what the fork actually wins.</p>', task: { type: 'predict', move: 'Nc7+', reply: 'Ke7', q: 'White plays Nc7+, attacking the king and the rook at once. What can Black do?', options: [
+            { t: 'Move the king, and leave the rook to be taken', ok: true, why: 'That is what makes a fork so strong. A check has to be answered first, so the other attacked piece gets no help at all, and White takes the rook next move.' },
+            { t: 'Move the rook somewhere safe', why: 'Black would love to, but the king is in check, and getting out of check always comes first.' },
+            { t: 'Capture the knight on c7', why: 'Look at what can reach c7. Neither the king on e8 nor the rook on a8 can get there.' },
+          ] } },
           { fen: '4k3/8/8/2n1n3/8/3P4/8/4K3 w - - 0 1', text: '<p>A pawn can fork too. Attack both knights with one pawn move.</p>', task: { type: 'move', rules: ['fork'], ok: 'd4! Each knight is worth 3 of your pawn, and only one can escape.' } },
           { fen: '1k6/8/8/1b4n1/8/8/8/3QK3 w - - 0 1', text: '<p>Neither black piece is protected. Find a queen move that attacks both of them.</p>', task: { type: 'move', rules: ['fork'], ok: 'A queen fork. Black can save one piece, and you take the other.' } },
         ]
