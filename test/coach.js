@@ -1,0 +1,60 @@
+const E = require('./load')(['engine.js','search.js','coach.js']);
+const P = f => new E.Position(f);
+function t(name, cond){ console.log(cond?'PASS':'FAIL', name); if(!cond) process.exitCode=1; }
+// SEE
+let p = P('4k3/8/3p4/4p3/8/5N2/8/4K3 w - - 0 1');
+t('SEE knight takes defended pawn loses', E.seeSwap(p.board, E.sqFrom('e5'), E.WHITE) < 0);
+p = P('4k3/8/8/4p3/8/5N2/8/4K3 w - - 0 1');
+t('SEE free pawn +100', E.seeSwap(p.board, E.sqFrom('e5'), E.WHITE) === 100);
+// threats
+p = P('r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5');
+console.log(' threats to white:', E.threatsTo(p, E.WHITE).map(x=>E.sqName(x.sq)));
+t('hanging Ne5 found', E.threatsTo(p, E.WHITE).map(x=>E.sqName(x.sq)).join()==='e5');
+// mate threats
+p = P('4r1k1/5ppp/8/8/8/8/R4PPP/6K1 w - - 0 1');
+t('back rank threat Re1#', E.mateThreats(p).map(x=>x.san).join()==='Re1#');
+// mates in one
+p = P('6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1');
+t('Ra8#', E.matesInOne(p).map(x=>x.san).join()==='Ra8#');
+// pins
+p = P('rnbqk1nr/pppp1ppp/8/4p3/1b2P3/2NP4/PPP2PPP/R1BQKBNR w KQkq - 1 3');
+t('pin on c3', E.pinsAgainst(p, E.WHITE).map(x=>E.sqName(x.pinned)).join()==='c3');
+// fork
+p = P('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1'); const m = p.moveFromSan('Nc7+'); p.make(m);
+t('fork Nc7', E.isFork(p, m.to));
+// engine finds mate & wins queen
+for (let lv=0; lv<4; lv++){ const q=P('6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1'); const mv=E.chooseMove(q, lv); t('level '+lv+' plays mate', q.san(mv)==='Ra8#'); }
+p = P('4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1');
+t('engine takes hanging queen', p.san(E.chooseMove(p, 2))==='Rxd5');
+// SAN disambiguation
+p = P('4k3/8/8/8/8/5N2/8/1N2K3 w - - 0 1');
+t('Nbd2 / Nfd2', p.legalMoves().filter(m=>E.sqName(m.to)==='d2' && (m.piece&7)===2).map(m=>p.san(m)).sort().join()==='Nbd2,Nfd2');
+p = P('4k3/8/8/8/R7/8/8/R3K3 w - - 0 1');
+t('R1a2 / R4a2', p.legalMoves().filter(m=>E.sqName(m.to)==='a2').map(m=>p.san(m)).sort().join()==='R1a2,R4a2');
+p = P('4k3/8/8/8/8/8/1P6/4K3 w - - 0 1'); 
+p = P('4k3/1P6/8/8/8/8/8/4K3 w - - 0 1'); t('promotion SAN', p.legalMoves().map(m=>p.san(m)).includes('b8=Q+'));
+// status
+t('stalemate', P('k7/2Q5/1K6/8/8/8/8/8 b - - 0 1').status()==='stalemate');
+t('checkmate', P('R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1').status()==='checkmate');
+t('insufficient KBvK', P('4k3/8/8/8/8/8/8/2B1K3 w - - 0 1').status()==='insufficient');
+t('not insufficient KNNvK? (sufficient per rules)', P('4k3/8/8/8/8/8/8/1NN1K3 w - - 0 1').status()===null);
+// castling through check refused
+p = P('4k3/8/8/8/2b5/8/8/4K2R w K - 0 1');
+t('cannot castle through f1', !p.legalMoves().some(m=>m.flags&E.FLAG_CASTLE));
+// en passant SAN
+p = P('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1');
+t('exd6 ep', p.legalMoves().some(m=>p.san(m)==='exd6'));
+// hint & report smoke
+p = P('r1bqkbnr/pppp1ppp/8/4n3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 4');
+let h = E.getHint(p, E.WHITE); console.log(' hint:', h.san, '|', h.nudge, '|', h.text);
+t('hint wins knight', h.san==='Nxe5');
+p = P(E.START_FEN); h = E.getHint(p, E.WHITE); console.log(' start hint:', h.san, '|', h.text);
+// checkMove blunder
+p = P('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3');
+let w = E.checkMove(p, p.moveFromSan('Ba6'), E.WHITE); console.log(' Ba6 warn:', w && w.text);
+t('Ba6 warned', !!w);
+w = E.checkMove(p, p.moveFromSan('Bc4'), E.WHITE); t('Bc4 not warned', !w);
+let tm=Date.now(); for(let i=0;i<5;i++) E.checkMove(p, p.moveFromSan('d4'), E.WHITE); console.log(' checkMove avg ms', (Date.now()-tm)/5);
+// report
+p = P('rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3');
+console.log(E.coachReport(p, E.WHITE, null, null));

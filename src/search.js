@@ -1,0 +1,296 @@
+// ---------------------------------------------------------------------------
+// Lantern Chess: evaluation and the computer opponent
+// ---------------------------------------------------------------------------
+'use strict';
+
+// Piece-square tables written from White's side, first row = rank 8.
+const PST_RAW = {
+  [PAWN]: [
+    0, 0, 0, 0, 0, 0, 0, 0,
+    60, 60, 60, 60, 60, 60, 60, 60,
+    20, 20, 25, 35, 35, 25, 20, 20,
+    8, 8, 12, 25, 25, 12, 8, 8,
+    2, 4, 8, 20, 20, 6, 4, 2,
+    4, 2, 4, 6, 6, 0, 2, 4,
+    4, 6, 6, -12, -12, 8, 6, 4,
+    0, 0, 0, 0, 0, 0, 0, 0],
+  [KNIGHT]: [
+    -50, -35, -25, -25, -25, -25, -35, -50,
+    -35, -15, 0, 4, 4, 0, -15, -35,
+    -25, 4, 12, 16, 16, 12, 4, -25,
+    -25, 6, 16, 22, 22, 16, 6, -25,
+    -25, 2, 16, 22, 22, 16, 2, -25,
+    -25, 4, 12, 14, 14, 12, 4, -25,
+    -35, -15, 0, 4, 4, 0, -15, -35,
+    -50, -30, -25, -25, -25, -25, -30, -50],
+  [BISHOP]: [
+    -20, -10, -10, -10, -10, -10, -10, -20,
+    -10, 0, 0, 0, 0, 0, 0, -10,
+    -10, 0, 6, 10, 10, 6, 0, -10,
+    -10, 6, 6, 10, 10, 6, 6, -10,
+    -10, 0, 10, 10, 10, 10, 0, -10,
+    -10, 10, 10, 10, 10, 10, 10, -10,
+    -10, 6, 0, 0, 0, 0, 6, -10,
+    -20, -10, -12, -10, -10, -12, -10, -20],
+  [ROOK]: [
+    0, 0, 0, 4, 4, 0, 0, 0,
+    10, 15, 15, 15, 15, 15, 15, 10,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    -5, 0, 0, 0, 0, 0, 0, -5,
+    0, 0, 2, 8, 8, 4, 0, 0],
+  [QUEEN]: [
+    -20, -10, -10, -5, -5, -10, -10, -20,
+    -10, 0, 0, 0, 0, 0, 0, -10,
+    -10, 0, 5, 5, 5, 5, 0, -10,
+    -5, 0, 5, 5, 5, 5, 0, -5,
+    -5, 0, 5, 5, 5, 5, 0, -5,
+    -10, 2, 5, 5, 5, 5, 0, -10,
+    -10, 0, 2, 0, 0, 0, 0, -10,
+    -20, -10, -10, -5, -5, -10, -10, -20],
+  [KING]: [
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -30, -40, -40, -50, -50, -40, -40, -30,
+    -20, -30, -30, -40, -40, -30, -30, -20,
+    -10, -20, -20, -20, -20, -20, -20, -10,
+    15, 15, 0, -10, -10, 0, 15, 15,
+    20, 30, 10, 0, 0, 10, 30, 20],
+};
+const KING_END_RAW = [
+  -50, -30, -20, -20, -20, -20, -30, -50,
+  -30, -10, 0, 5, 5, 0, -10, -30,
+  -20, 5, 20, 30, 30, 20, 5, -20,
+  -20, 5, 30, 40, 40, 30, 5, -20,
+  -20, 5, 30, 40, 40, 30, 5, -20,
+  -20, 5, 20, 30, 30, 20, 5, -20,
+  -30, -10, 0, 0, 0, 0, -10, -30,
+  -50, -30, -30, -30, -30, -30, -30, -50];
+
+// PST[color>>3][type][sq]
+const PST = [[], []];
+const KING_END = [[], []];
+for (let t = 1; t <= 6; t++) {
+  PST[0][t] = []; PST[1][t] = [];
+  for (let s = 0; s < 64; s++) {
+    const f = s & 7, r = s >> 3;
+    PST[0][t][s] = PST_RAW[t][(7 - r) * 8 + f];
+    PST[1][t][s] = PST_RAW[t][r * 8 + f];
+  }
+}
+for (let s = 0; s < 64; s++) {
+  const f = s & 7, r = s >> 3;
+  KING_END[0][s] = KING_END_RAW[(7 - r) * 8 + f];
+  KING_END[1][s] = KING_END_RAW[r * 8 + f];
+}
+
+// Static evaluation in centipawns from the side to move's point of view.
+function evaluate(pos) {
+  const b = pos.board;
+  let mg = 0, nonPawn = 0;
+  const pawnsByFile = [[0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]];
+  const mat = [0, 0];
+  for (let s = 0; s < 64; s++) {
+    const p = b[s]; if (!p) continue;
+    const c = p >> 3, t = p & 7;
+    if (t === PAWN) pawnsByFile[c][s & 7]++;
+    else if (t !== KING) nonPawn += VALUE[t];
+    if (t !== KING) mat[c] += VALUE[t];
+  }
+  const phase = Math.min(1, nonPawn / 6200); // 1 = opening, 0 = bare endgame
+  let score = 0;
+  for (let s = 0; s < 64; s++) {
+    const p = b[s]; if (!p) continue;
+    const c = p >> 3, t = p & 7, sign = c ? -1 : 1;
+    let v = VALUE[t];
+    if (t === KING) v = PST[c][KING][s] * phase + KING_END[c][s] * (1 - phase);
+    else v += PST[c][t][s];
+    if (t === PAWN) {
+      const f = s & 7, r = s >> 3;
+      const own = pawnsByFile[c], opp = pawnsByFile[c ^ 1];
+      if (own[f] > 1) v -= 10;
+      if ((f === 0 || !own[f - 1]) && (f === 7 || !own[f + 1])) v -= 10;
+      // passed pawn
+      let passed = true;
+      const dir = c ? -1 : 1;
+      for (let rr = r + dir; rr >= 0 && rr < 8 && passed; rr += dir) {
+        for (let ff = Math.max(0, f - 1); ff <= Math.min(7, f + 1); ff++) {
+          if (b[rr * 8 + ff] === ((c ? WHITE : BLACK) | PAWN)) { passed = false; break; }
+        }
+      }
+      if (passed) { const adv = c ? 7 - r : r; v += [0, 5, 10, 20, 35, 60, 90, 0][adv] * (1.5 - phase); }
+    }
+    score += sign * v;
+  }
+  // Help the stronger side drive a lone king to the edge.
+  for (const c of [0, 1]) {
+    const loser = c ^ 1;
+    if (mat[loser] === 0 && mat[c] >= 500) {
+      const lk = pos.kings[loser], wk = pos.kings[c];
+      if (lk >= 0 && wk >= 0) {
+        const lf = lk & 7, lr = lk >> 3;
+        const centerDist = Math.max(3 - lf, lf - 4) + Math.max(3 - lr, lr - 4);
+        const kd = Math.max(Math.abs(lf - (wk & 7)), Math.abs(lr - (wk >> 3)));
+        score += (c ? -1 : 1) * (centerDist * 20 + (7 - kd) * 8);
+      }
+    }
+  }
+  score = Math.round(score);
+  return pos.turn === WHITE ? score : -score;
+}
+
+const MATE = 100000;
+
+class Searcher {
+  constructor(opts = {}) {
+    this.timeLimit = opts.timeLimit || 1000;
+    this.useQ = opts.quiescence !== false;
+    this.nodes = 0; this.stop = false; this.deadline = 0;
+  }
+  orderMoves(moves, first) {
+    for (const m of moves) {
+      let s = 0;
+      if (m.captured) s += 10 * VALUE[m.captured & 7] - VALUE[m.piece & 7] / 10 + 10000;
+      if (m.promo) s += VALUE[m.promo] + 9000;
+      if (first && m.from === first.from && m.to === first.to && m.promo === first.promo) s += 1e6;
+      m._o = s;
+    }
+    moves.sort((a, b) => b._o - a._o);
+    return moves;
+  }
+  tick() {
+    if ((++this.nodes & 1023) === 0 && Date.now() > this.deadline) this.stop = true;
+    if (this.stop) throw new Error('timeout');
+  }
+  qsearch(pos, alpha, beta, ply, qdepth) {
+    this.tick();
+    const inCheck = pos.inCheck();
+    if (inCheck) {
+      const ms = pos.legalMoves();
+      if (!ms.length) return -MATE + ply;
+      if (qdepth > 6) return evaluate(pos);
+      this.orderMoves(ms);
+      let best = -Infinity;
+      for (const m of ms) {
+        pos.make(m); const sc = -this.qsearch(pos, -beta, -alpha, ply + 1, qdepth + 1); pos.unmake(m);
+        if (sc > best) best = sc;
+        if (sc > alpha) alpha = sc;
+        if (alpha >= beta) break;
+      }
+      return best;
+    }
+    const stand = evaluate(pos);
+    if (!this.useQ || qdepth > 8) return stand;
+    if (stand >= beta) return stand;
+    if (stand > alpha) alpha = stand;
+    const ms = this.orderMoves(pos.legalMoves(true));
+    for (const m of ms) {
+      if (!m.promo && stand + VALUE[m.captured & 7] + 200 < alpha) continue; // delta pruning
+      pos.make(m); const sc = -this.qsearch(pos, -beta, -alpha, ply + 1, qdepth + 1); pos.unmake(m);
+      if (sc > alpha) { alpha = sc; if (alpha >= beta) break; }
+    }
+    return alpha;
+  }
+  search(pos, depth, alpha, beta, ply) {
+    this.tick();
+    if (depth <= 0) return this.qsearch(pos, alpha, beta, ply, 0);
+    if (pos.halfmove >= 100) return 0;
+    const ms = pos.legalMoves();
+    if (!ms.length) return pos.inCheck() ? -MATE + ply : 0;
+    const ext = pos.inCheck() && ply < 8 ? 1 : 0;
+    this.orderMoves(ms);
+    let best = -Infinity;
+    for (const m of ms) {
+      pos.make(m); const sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1); pos.unmake(m);
+      if (sc > best) best = sc;
+      if (sc > alpha) alpha = sc;
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+  // Score every root move. Moves more than `margin` below the best get an upper bound only.
+  rootScores(pos, depth, margin = 0, first = null) {
+    const ms = this.orderMoves(pos.legalMoves(), first);
+    const out = [];
+    let best = -Infinity;
+    for (const m of ms) {
+      const alpha = best === -Infinity ? -Infinity : best - margin - 1;
+      pos.make(m);
+      let sc;
+      try { sc = -this.search(pos, depth - 1, -Infinity, -alpha, 1); }
+      finally { pos.unmake(m); }
+      out.push({ move: m, score: sc });
+      if (sc > best) best = sc;
+    }
+    out.sort((a, b) => b.score - a.score);
+    return out;
+  }
+  // Iterative deepening; returns scored root moves from the deepest finished depth.
+  analyze(pos, maxDepth, margin = 0) {
+    this.deadline = Date.now() + this.timeLimit; this.stop = false; this.nodes = 0;
+    let result = null;
+    for (let d = 1; d <= maxDepth; d++) {
+      try {
+        // search a copy: a timeout can leave the copy half-moved
+        result = this.rootScores(pos.clone(), d, margin, result && result[0] ? result[0].move : null);
+        result.depth = d;
+        if (Math.abs(result[0].score) > MATE - 100) break;
+      } catch (e) {
+        if (e.message !== 'timeout') throw e;
+        break;
+      }
+    }
+    if (!result) { // emergency: nothing finished
+      this.deadline = Infinity; this.stop = false;
+      result = this.rootScores(pos.clone(), 1, margin); result.depth = 1;
+    }
+    return result;
+  }
+}
+
+// Opponent levels shown in the game
+const LEVELS = [
+  { name: 'Beginner', blurb: 'Grabs pieces and misses a lot. Great for your first games.', depth: 1, q: false, noise: 90, random: 0.15, time: 400 },
+  { name: 'Casual', blurb: 'Sees simple captures, but not two-move tricks.', depth: 1, q: true, noise: 45, random: 0.05, time: 500 },
+  { name: 'Steady', blurb: 'Looks a couple of moves ahead. Punishes loose pieces.', depth: 2, q: true, noise: 20, random: 0, time: 800 },
+  { name: 'Sharp', blurb: 'Looks three moves ahead. A real fight for a beginner.', depth: 3, q: true, noise: 6, random: 0, time: 1500 },
+];
+
+function chooseMove(pos, levelIndex, rng = Math.random, keys = null) {
+  const L = LEVELS[levelIndex] || LEVELS[1];
+  const s = new Searcher({ timeLimit: L.time, quiescence: L.q });
+  let scored = s.analyze(pos, L.depth, Math.max(L.noise, keys ? 60 : 0));
+  if (!scored.length) return null;
+  // when ahead, don't wander into a repetition draw
+  if (keys && keys.length && scored[0].score > 100 && scored[0].score < MATE - 100) {
+    const seen = new Set(keys);
+    const fresh = scored.filter(r => { const a = pos.clone(); a.make(r.move); return !seen.has(a.key()); });
+    if (fresh.length && fresh[0].score > scored[0].score - 60) scored = fresh;
+  }
+  if (scored[0].score > MATE - 100) return scored[0].move; // always take a mate
+  if (L.random && rng() < L.random) {
+    const pool = scored.slice(0, Math.min(6, scored.length));
+    return pool[Math.floor(rng() * pool.length)].move;
+  }
+  let best = null, bestV = -Infinity;
+  for (const r of scored) {
+    if (r.score < scored[0].score - L.noise) break;
+    const v = r.score + rng() * L.noise;
+    if (v > bestV) { bestV = v; best = r.move; }
+  }
+  return best;
+}
+
+// Engine helpers used by the coach (fixed depth, no randomness)
+function analyzeMoves(pos, depth = 2, timeLimit = 1500) {
+  const s = new Searcher({ timeLimit, quiescence: true });
+  return s.analyze(pos, depth, 100000); // exact score for every move
+}
+function bestMoveFor(pos, depth = 2, timeLimit = 1200) {
+  const s = new Searcher({ timeLimit, quiescence: true });
+  const r = s.analyze(pos, depth, 0);
+  return r.length ? r[0] : null;
+}

@@ -1,0 +1,45 @@
+// Bundles src/ into dist/index.html (one self-contained page)
+const fs = require('fs'), path = require('path');
+const src = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
+const JS_FILES = ['engine.js', 'search.js', 'coach.js', 'lessons.js', 'board.js', 'play.js', 'ui.js'];
+const js = JS_FILES.map(f => `// ---- ${f}\n` + src(f).replace(/^'use strict';\s*$/m, '')).join('\n');
+const css = src('style.css');
+const icon = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#263045"/><rect x="19" y="11" width="26" height="7" rx="3" fill="#f3c35a"/><rect x="17" y="18" width="30" height="33" rx="7" fill="#ffe3a0" stroke="#f3c35a" stroke-width="3"/><path d="M32 25c5 6 7 9 7 13a7 7 0 0 1-14 0c0-4 2-7 7-13z" fill="#ea7d2c"/><rect x="19" y="51" width="26" height="7" rx="3" fill="#f3c35a"/></svg>');
+// Optional minifying (node build.js --min, needs terser and clean-css installed in MIN_MODULES or node_modules)
+const MIN = process.argv.includes('--min');
+function minify(js, css) {
+  const req = m => require(process.env.MIN_MODULES ? path.join(process.env.MIN_MODULES, m) : m);
+  const terser = req('terser'), CleanCSS = req('clean-css');
+  const out = terser.minify_sync ? terser.minify_sync(js, { compress: { passes: 2 }, mangle: true, format: { comments: false, max_line_len: 160 } }) : null;
+  return { js: out.code, css: new CleanCSS({ level: 1, format: { breaks: { afterRuleEnds: true } } }).minify(css).styles };
+}
+let outJs = js, outCss = css;
+if (MIN) { const r = minify("'use strict';\n" + js, css); outJs = r.js; outCss = r.css; }
+const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lantern Chess</title>
+<meta name="description" content="Learn chess from scratch: lessons on the rules, reading the board, planning and spotting danger, then play the computer with a coach.">
+<meta name="theme-color" content="#263045">
+<link rel="icon" href="${icon}">
+<style>
+${outCss}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript><p style="padding:20px">Lantern Chess needs JavaScript to run.</p></noscript>
+<script>
+${MIN ? outJs : "'use strict';\n" + js}
+</script>
+</body>
+</html>
+`;
+fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), html);
+fs.writeFileSync(path.join(__dirname, 'dist', 'vercel.json'), JSON.stringify({ framework: null }, null, 2) + '\n');
+// syntax check of the bundled script
+fs.writeFileSync('/tmp/lantern-bundle-check.js', "'use strict';\n" + js);
+console.log('built dist/index.html', (html.length / 1024).toFixed(1) + ' KB');
