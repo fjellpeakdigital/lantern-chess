@@ -1,0 +1,100 @@
+# Tests the source, builds the page, and publishes it to GitHub Pages.
+#
+# The live site is built from src/ on every push, so it can never drift from
+# what is in the repository. dist/ is still committed, because the built file
+# is the thing people copy onto a USB stick and it should be downloadable
+# without running a build.
+name: Build and publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Only what the deploy needs: read the code, publish to Pages.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One publish at a time. Queued runs wait rather than cancel, so a deploy
+# that is already uploading is never left half done.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Fast ones first, so an obvious break fails in seconds rather than minutes.
+      - name: Move generation (perft)
+        run: node test/perft.js
+      - name: Zobrist hashing
+        run: node test/hash.js
+      - name: Coach
+        run: node test/coach.js
+      - name: Lessons
+        run: node test/lessons.js
+      - name: Goals
+        run: node test/goals.js
+      - name: Two players on one device
+        run: node test/two-player.js
+      - name: Practice scenarios
+        run: node test/scenarios.js
+      - name: Load
+        run: node test/load.js
+
+      # Slower: the no-Worker fallback, the opponent levels, then a full play-through.
+      - name: Thinking without Web Workers
+        run: node test/think.js
+      - name: Opponent levels are in the right order
+        run: node test/levels.js
+      - name: Smoke
+        run: node test/smoke.js
+
+  build:
+    name: Build
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # build.js parses the bundle before writing, so a syntax error fails here
+      # instead of reaching the site. For a smaller page, this can become
+      # `npm install --no-save terser clean-css && node build.js --min`
+      # (roughly 150 KB instead of 350 KB, same file, same behaviour).
+      - name: Build the page
+        run: node build.js
+      - name: Build the device check page
+        run: node tools/build-check.js
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Publish
+    # Pull requests get the tests and the build. Only main reaches the live site.
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
