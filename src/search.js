@@ -163,6 +163,7 @@ const TT_SCORE = new Int32Array(TT_SIZE), TT_MOVE = new Int32Array(TT_SIZE);
 const TT_DEPTH = new Int8Array(TT_SIZE), TT_FLAG = new Int8Array(TT_SIZE), TT_GEN = new Uint8Array(TT_SIZE);
 const TT_EMPTY = 0, TT_EXACT = 1, TT_LOWER = 2, TT_UPPER = 3;
 let ttGeneration = 0;
+const KILLER_PLIES = 128;
 function ttClear() {
   TT_FLAG.fill(0); TT_MOVE.fill(0); TT_DEPTH.fill(0); TT_GEN.fill(0);
   ttGeneration = 0;
@@ -178,17 +179,60 @@ class Searcher {
     this.timeLimit = opts.timeLimit || 1000;
     this.useQ = opts.quiescence !== false;
     this.nodes = 0; this.stop = false; this.deadline = 0;
+    this.seen = new Set(); this.path = [];
+    this.killers = new Int32Array(KILLER_PLIES * 2);
+    this.history = new Int32Array(16 * 64);
   }
-  orderMoves(moves, first) {
+  // Move order decides how much of the tree alpha-beta can skip. Captures sort
+  // themselves by what they win, but quiet moves have no such handle, so two
+  // cheap memories stand in: the "killers" are quiet moves that just caused a
+  // cutoff at this same ply elsewhere in the tree, and the history table counts
+  // which piece-to-square moves have been causing cutoffs anywhere.
+  orderMoves(moves, first, ply) {
+    const kp = ply === undefined ? -1 : ply * 2;
+    const k1 = kp >= 0 ? this.killers[kp] : 0, k2 = kp >= 0 ? this.killers[kp + 1] : 0;
     for (const m of moves) {
       let s = 0;
       if (m.captured) s += 10 * VALUE[m.captured & 7] - VALUE[m.piece & 7] / 10 + 10000;
       if (m.promo) s += VALUE[m.promo] + 9000;
       if (first && m.from === first.from && m.to === first.to && m.promo === first.promo) s += 1e6;
+      else if (!m.captured && !m.promo) {
+        const packed = m.from | (m.to << 6);
+        if (packed === k1) s += 8000;
+        else if (packed === k2) s += 7000;
+        else { const h = this.history[(m.piece & 15) * 64 + m.to]; s += h > 6000 ? 6000 : h; }
+      }
       m._o = s;
     }
     moves.sort((a, b) => b._o - a._o);
     return moves;
+  }
+
+  // Called when a quiet move causes a cutoff: both memories learn from it.
+  remember(m, depth, ply) {
+    if (m.captured || m.promo) return;
+    if (ply < KILLER_PLIES) {
+      const k = ply * 2, packed = m.from | (m.to << 6);
+      if (this.killers[k] !== packed) { this.killers[k + 1] = this.killers[k]; this.killers[k] = packed; }
+    }
+    const i = (m.piece & 15) * 64 + m.to;
+    this.history[i] += depth * depth;
+    if (this.history[i] > 1 << 20) for (let j = 0; j < this.history.length; j++) this.history[j] >>= 1;
+  }
+
+  // The game so far, so the search can see a repetition coming instead of only
+  // noticing one at the root. A position reachable twice is treated as a draw:
+  // the third occurrence is what the rules require, but a side that can repeat
+  // once can almost always repeat again, and assuming so keeps the engine from
+  // shuffling when it is winning.
+  setHistory(keys) {
+    this.seen = new Set(keys || []);
+    this.path = [];
+  }
+  repeats(key) {
+    if (this.seen.has(key)) return true;
+    for (let i = this.path.length - 1; i >= 0; i--) if (this.path[i] === key) return true;
+    return false;
   }
   tick() {
     if ((++this.nodes & 1023) === 0 && Date.now() > this.deadline) this.stop = true;
@@ -225,7 +269,7 @@ class Searcher {
   }
   search(pos, depth, alpha, beta, ply) {
     this.tick();
-    if (ply > 0 && pos.halfmove >= 100) return 0;
+    if (ply > 0 && (pos.halfmove >= 100 || this.repeats(pos.key()))) return 0;
 
     // What the table already knows about this position.
     const slot = pos.hlo & TT_MASK;
@@ -245,15 +289,29 @@ class Searcher {
     const ms = pos.legalMoves();
     if (!ms.length) return pos.inCheck() ? -MATE + ply : 0;
     const ext = pos.inCheck() && ply < 8 ? 1 : 0;
-    this.orderMoves(ms, ttMove);
+    this.orderMoves(ms, ttMove, ply);
     const alphaOrig = alpha;
-    let best = -Infinity, bestMove = null;
+    let best = -Infinity, bestMove = null, firstMove = true;
+    this.path.push(pos.key());
     for (const m of ms) {
-      pos.make(m); const sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1); pos.unmake(m);
+      pos.make(m);
+      let sc;
+      if (firstMove || !Number.isFinite(alpha)) {
+        sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1);
+      } else {
+        // Every move after the first is only expected to fail low, so ask the
+        // cheap question first: is it better than alpha at all? Only a move
+        // that answers yes is worth a full-window search.
+        sc = -this.search(pos, depth - 1 + ext, -alpha - 1, -alpha, ply + 1);
+        if (sc > alpha && sc < beta) sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1);
+      }
+      pos.unmake(m);
+      firstMove = false;
       if (sc > best) { best = sc; bestMove = m; }
       if (sc > alpha) alpha = sc;
-      if (alpha >= beta) break;
+      if (alpha >= beta) { this.remember(m, depth, ply); break; }
     }
+    this.path.pop();
 
     // Depth-preferred, but an entry left over from an earlier search always gives way.
     if (TT_FLAG[slot] === TT_EMPTY || TT_GEN[slot] !== ttGeneration || TT_DEPTH[slot] <= depth) {
@@ -269,6 +327,7 @@ class Searcher {
 
   // Score every root move. Moves more than `margin` below the best get an upper bound only.
   rootScores(pos, depth, margin = 0, first = null) {
+    this.path.length = 0;
     const ms = this.orderMoves(pos.legalMoves(), first);
     const out = [];
     let best = -Infinity;
@@ -319,6 +378,7 @@ const LEVELS = [
 function chooseMove(pos, levelIndex, rng = Math.random, keys = null) {
   const L = LEVELS[levelIndex] || LEVELS[1];
   const s = new Searcher({ timeLimit: L.time, quiescence: L.q });
+  s.setHistory(keys);
   let scored = s.analyze(pos, L.depth, Math.max(L.noise, keys ? 60 : 0));
   if (!scored.length) return null;
   // when ahead, don't wander into a repetition draw

@@ -1,7 +1,8 @@
 // Engine strength benchmark.
 //
 //   node test/bench.js nodes            search efficiency: nodes and ms to a fixed depth
-//   node test/bench.js match [openings] [depth]  head-to-head against a past commit
+//   node test/bench.js match [openings] [depth]  head-to-head at a fixed depth
+//   node test/bench.js timed [openings] [ms]     head-to-head at equal thinking time
 //
 // `match` plays the working tree's engine against the one from a git ref
 // (default: the engine-baseline tag), colours alternating, and reports the
@@ -43,6 +44,9 @@ function nodesMode() {
   for (const depth of [3, 4, 5]) {
     let totN = 0, totMs = 0;
     for (const [name, fen] of POSITIONS) {
+      // A warm table from an earlier position or depth would make the next
+      // measurement a lie, so every run starts from an empty one.
+      if (E.ttClear) E.ttClear();
       const s = new E.Searcher({ timeLimit: 1e9, quiescence: true });
       s.deadline = Infinity; s.stop = false; s.nodes = 0;
       const t = Date.now();
@@ -57,6 +61,8 @@ function nodesMode() {
 
 // Deterministic benchmarking needs the randomness out of the way.
 const EXACT = { noise: 0, random: 0, time: 1e9, q: true };
+// 'timed' is the measure that matters: a faster search spends the same
+// milliseconds reaching a greater depth, which fixed-depth games cannot show.
 
 // A spread of openings, grown from the start position with a fixed seed so the
 // set is the same on every run. Both engines face each one from both sides.
@@ -78,7 +84,7 @@ function openings(E, count, plies) {
 }
 
 // Plays one game from `fen`, engine A to move first. 1 = A won, 0 = draw, -1 = lost.
-function playGame(A, B, fen, depth) {
+function playGame(A, B, fen, level) {
   const pos = new A.Position(fen);
   const first = pos.turn;
   const keys = [pos.key()];
@@ -89,7 +95,7 @@ function playGame(A, B, fen, depth) {
     const side = pos.turn === first ? A : B;
     const own = new side.Position(pos.fen());
     const saved = side.LEVELS[3];
-    side.LEVELS[3] = Object.assign({}, saved, EXACT, { depth });
+    side.LEVELS[3] = Object.assign({}, saved, EXACT, level);
     let mv;
     try { mv = side.chooseMove(own, 3, () => 0.5, null); } finally { side.LEVELS[3] = saved; }
     if (!mv) return 0;
@@ -103,24 +109,25 @@ function playGame(A, B, fen, depth) {
 
 // Each opening is played twice with the engines swapped, so a colour or
 // first-move advantage cancels exactly. Identical engines must score 50.0%.
-function matchMode(pairs, depth, ref) {
+function matchMode(pairs, level, ref, label) {
   const A = current(), B = baseline(ref);
   const book = openings(A, pairs, 4);
   let w = 0, d = 0, l = 0;
   for (let i = 0; i < book.length; i++) {
     for (const swap of [false, true]) {
-      const r = swap ? -playGame(B, A, book[i], depth) : playGame(A, B, book[i], depth);
+      const r = swap ? -playGame(B, A, book[i], level) : playGame(A, B, book[i], level);
       if (r > 0) w++; else if (r < 0) l++; else d++;
     }
     process.stdout.write(`\r  ${i + 1}/${book.length} openings: +${w} =${d} -${l}   `);
   }
   const games = w + d + l, score = (w + d / 2) / games;
-  console.log(`\ncurrent vs ${ref}: +${w} =${d} -${l} of ${games} at fixed depth ${depth}`);
+  console.log(`\ncurrent vs ${ref}: +${w} =${d} -${l} of ${games} at ${label}`);
   const elo = score > 0 && score < 1 ? `  (~${Math.round(-400 * Math.log10(1 / score - 1))} Elo)` : '';
   console.log(`score ${(score * 100).toFixed(1)}%${elo}`);
 }
 
 const mode = process.argv[2] || 'nodes';
 if (mode === 'nodes') nodesMode();
-else if (mode === 'match') matchMode(+(process.argv[3] || 12), +(process.argv[4] || 4), process.argv[5] || 'engine-baseline');
-else { console.error('usage: bench.js nodes | bench.js match [openings] [depth] [ref]'); process.exit(1); }
+else if (mode === 'match') { const d = +(process.argv[4] || 4); matchMode(+(process.argv[3] || 12), { depth: d }, process.argv[5] || 'engine-baseline', 'fixed depth ' + d); }
+else if (mode === 'timed') { const t = +(process.argv[4] || 300); matchMode(+(process.argv[3] || 12), { depth: 64, time: t }, process.argv[5] || 'engine-baseline', t + 'ms a move'); }
+else { console.error('usage: bench.js nodes | bench.js match [openings] [depth] [ref] | bench.js timed [openings] [ms] [ref]'); process.exit(1); }

@@ -443,6 +443,9 @@ function getHint(pos, me, keys) {
   const mates = matesInOne(pos);
   if (mates.length) return explainMove(pos, mates[0].move, me);
   const s = new Searcher({ timeLimit: 1200, quiescence: true });
+  // Give the search the game so far, so it scores a line that repeats as the
+  // draw it is instead of us having to filter one out afterwards.
+  s.setHistory(keys);
   const scored = s.analyze(pos, 3, 150);
   if (!scored.length) return null;
   let pick = scored[0];
