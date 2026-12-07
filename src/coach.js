@@ -439,9 +439,13 @@ function explainMove(pos, m, me) {
 }
 
 // keys: positions seen so far in the game, so the hint doesn't walk into a repetition draw
-function getHint(pos, me, keys) {
+// The thinking behind a hint, separated from its wording. Only the thinking is
+// slow enough to be worth moving to another thread, and a move crosses between
+// threads as four characters of text where an explanation would have to have
+// its whole shape carried across intact.
+function hintMove(pos, me, keys) {
   const mates = matesInOne(pos);
-  if (mates.length) return explainMove(pos, mates[0].move, me);
+  if (mates.length) return mates[0].move;
   const s = new Searcher({ timeLimit: 1200, quiescence: true });
   // Give the search the game so far, so it scores a line that repeats as the
   // draw it is instead of us having to filter one out afterwards.
@@ -454,7 +458,39 @@ function getHint(pos, me, keys) {
     const fresh = scored.filter(r => { const a = pos.clone(); a.make(r.move); return !seen.has(a.key()); });
     if (fresh.length && fresh[0].move !== pick.move && fresh[0].score >= pick.score - 150) pick = fresh[0];
   }
-  return explainMove(pos, pick.move, me);
+  return pick.move;
+}
+function getHint(pos, me, keys) {
+  const m = hintMove(pos, me, keys);
+  return m ? explainMove(pos, m, me) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Positions for the Danger hunt
+//
+// Played out by the two weakest levels, because a position where somebody has
+// just left a piece hanging is exactly what we want and exactly what a strong
+// engine never produces. Lives here rather than in the screen that uses it so
+// that the worker can run it: thirty-odd searches in a row is the longest the
+// app ever blocks for.
+// ---------------------------------------------------------------------------
+function huntFen(kind, rng = Math.random) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const pos = new Position(START_FEN);
+    const plies = 8 + Math.floor(rng() * 22);
+    for (let i = 0; i < plies; i++) {
+      const m = chooseMove(pos.clone(), rng() < 0.5 ? 0 : 1, rng);
+      if (!m) break;
+      pos.make(m);
+      if (pos.status()) break;
+      if (i >= 7 && pos.turn === WHITE && !pos.inCheck()) {
+        const mine = threatsTo(pos, WHITE, 200), theirs = threatsTo(pos, BLACK, 200);
+        if (kind === 'win' && theirs.length && !mine.length && !matesInOne(pos).length) return pos.fen();
+        if (kind === 'save' && mine.length && !theirs.length && !matesInOne(pos).length) return pos.fen();
+      }
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

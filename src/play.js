@@ -216,10 +216,14 @@ class PlaySession {
   computerTurn() {
     this.thinking = true; this.notes = []; this.changed();
     const t0 = performance.now();
-    const go = () => {
+    const go = async () => {
       if (this.dead) return;
       let mv = null;
-      try { mv = chooseMove(this.pos.clone(), this.level, Math.random, this.keys); } catch (e) { mv = this.pos.legalMoves()[0]; }
+      // Off on another thread, so the board stays alive while it thinks.
+      try { mv = await thinkMove(this.pos, this.level, this.keys); } catch (e) { mv = null; }
+      // The player can leave or take back between asking and answering.
+      if (this.dead) return;
+      if (!mv) mv = this.pos.legalMoves()[0] || null;
       const wait = Math.max(0, 420 - (performance.now() - t0));
       this.timers.push(setTimeout(() => {
         if (this.dead) return;
@@ -249,10 +253,12 @@ class PlaySession {
     if (this.hint) return;
     this.hint = { stage: 0 };
     this.changed();
-    this.timers.push(setTimeout(() => {
+    this.timers.push(setTimeout(async () => {
       if (this.dead || !this.hint) return;
       let d = null;
-      try { d = getHint(this.pos, this.me, this.keys); } catch (e) { d = null; }
+      try { d = await thinkHint(this.pos, this.me, this.keys); } catch (e) { d = null; }
+      // The hint may have been dismissed, or the screen left, while we waited.
+      if (this.dead || !this.hint) return;
       this.hint = d ? { stage: 1, data: d } : null;
       this.changed();
     }, 40));

@@ -878,7 +878,9 @@ class Searcher {
         // search a copy: a timeout can leave the copy half-moved
         result = this.rootScores(pos.clone(), d, margin, result && result[0] ? result[0].move : null);
         result.depth = d;
-        if (Math.abs(result[0].score) > MATE - 100) break;
+        // No legal moves at all: the game is over, and there is nothing to
+        // deepen. Callers get an empty list rather than a thrown TypeError.
+        if (!result.length || Math.abs(result[0].score) > MATE - 100) break;
       } catch (e) {
         if (e.message !== 'timeout') throw e;
         break;
@@ -965,6 +967,7 @@ function bestMoveFor(pos, depth = 2, timeLimit = 1200) {
 var TEST_FEN = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 1';
 
 var results = [];
+var workerOk = false;
 function row(label, value, verdict, note) {
   results.push({ label: label, value: value, verdict: verdict, note: note || '' });
   var box = document.getElementById('rows');
@@ -1025,8 +1028,9 @@ function checkWorker() {
         settled = true;
         try { w.terminate(); } catch (e) {}
         if (url) URL.revokeObjectURL(url);
-        if (ok) row('Background thinking', 'supported', 'ok', 'If the screen freezes while the computer thinks, that is fixable on this device.');
-        else row('Background thinking', 'not available', 'warn', 'The screen will keep freezing while the computer thinks. ' + why);
+        workerOk = ok;
+        if (ok) row('Background thinking', 'supported', 'ok', 'Lantern Chess will do its thinking off to one side here, so the screen stays alive while the computer decides.');
+        else row('Background thinking', 'not available', 'bad', 'Lantern Chess falls back to thinking on the page itself, so the screen will freeze solid while the computer decides. ' + why);
         done();
       };
       w.onmessage = function () { finish(true); };
@@ -1035,7 +1039,7 @@ function checkWorker() {
       w.postMessage('ping');
     } catch (e) {
       if (url) URL.revokeObjectURL(url);
-      row('Background thinking', 'not available', 'warn', 'The screen will keep freezing while the computer thinks. (' + e.name + ')');
+      row('Background thinking', 'not available', 'bad', 'Lantern Chess falls back to thinking on the page itself, so the screen will freeze solid while the computer decides. (' + e.name + ')');
       done();
     }
   });
@@ -1090,9 +1094,11 @@ async function checkLevels() {
     // The search is told to stop after L.time, so anything much past that is
     // the device being too slow to notice the deadline promptly.
     var over = ms - L.time;
-    var verdict = ms < 1200 ? 'ok' : ms < 2500 ? 'warn' : 'bad';
+    // With a worker this is just how long the computer takes to reply, which
+    // is fine and even desirable. Without one it is dead screen, which is not.
+    var verdict = workerOk ? 'ok' : ms < 1200 ? 'ok' : ms < 2500 ? 'warn' : 'bad';
     var note = 'Allowed ' + L.time + ' ms. ' + (over > 400 ? 'Ran ' + over + ' ms over, which means this device struggles to stop on time.' : 'Stopped on time.');
-    row('Level ' + (i + 1) + ': ' + L.name, ms + ' ms of frozen screen', verdict, note);
+    row('Level ' + (i + 1) + ': ' + L.name, ms + (workerOk ? ' ms to decide' : ' ms of frozen screen'), verdict, note);
     await tick();
   }
   return worst;
@@ -1110,15 +1116,15 @@ async function run() {
   var v = document.getElementById('verdict');
   v.hidden = false;
   var secs = (worst / 1000).toFixed(1);
-  if (worst < 1200) {
+  if (workerOk) {
     v.className = 'verdict ok';
-    v.textContent = 'Good on this machine. The longest the screen ever freezes is about ' + secs + ' seconds, which nobody will notice.';
-  } else if (worst < 2500) {
+    v.textContent = 'Fine on this machine. The computer takes at most about ' + secs + ' seconds to decide on the hardest level, and because this device allows background thinking, the board stays alive the whole time.';
+  } else if (worst < 1200) {
     v.className = 'verdict warn';
-    v.textContent = 'Usable, but the screen freezes for about ' + secs + ' seconds on the hardest level. Worth moving the thinking to the background.';
+    v.textContent = 'This device will not allow background thinking, so the screen freezes while the computer decides. At about ' + secs + ' seconds it is short enough that nobody will mind.';
   } else {
     v.className = 'verdict bad';
-    v.textContent = 'The screen freezes for about ' + secs + ' seconds on the hardest level. A child will think it has crashed. The thinking needs to move to the background before this goes on these devices.';
+    v.textContent = 'This device will not allow background thinking, so the screen freezes for about ' + secs + ' seconds on the hardest level, and a child will think it has crashed. Set the level no higher than Steady on these machines.';
   }
   document.getElementById('copy').hidden = false;
 }

@@ -41,6 +41,7 @@ let main, headerTitle, backBtn, current = null;
 
 function boot() {
   store.probe();
+  Think.start();
   applyTheme();
   const app = document.getElementById('app');
   backBtn = h('a', { class: 'back', href: '#/', 'aria-label': 'Back' }, h('span', { html: '&larr;' }), h('span', { class: 'back-text' }, 'Back'));
@@ -1189,27 +1190,15 @@ function screenSquareDrill() {
   return { destroy() { clearInterval(tick); clearTimeout(timer); } };
 }
 
-// Danger hunt: positions from computer-vs-computer games
-function huntPosition(kind) {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const pos = new Position(START_FEN);
-    const plies = 8 + Math.floor(Math.random() * 22);
-    let ok = true;
-    for (let i = 0; i < plies; i++) {
-      const lv = Math.random() < 0.5 ? 0 : 1;
-      const m = chooseMove(pos.clone(), lv);
-      if (!m) { ok = false; break; }
-      pos.make(m);
-      if (pos.status()) { ok = false; break; }
-      if (i >= 7 && pos.turn === WHITE && !pos.inCheck()) {
-        const mine = threatsTo(pos, WHITE, 200), theirs = threatsTo(pos, BLACK, 200);
-        if (kind === 'win' && theirs.length && !mine.length && !matesInOne(pos).length) return { pos, answer: theirs };
-        if (kind === 'save' && mine.length && !theirs.length && !matesInOne(pos).length) return { pos, answer: mine };
-      }
-    }
-    if (!ok) continue;
-  }
-  return null;
+// Danger hunt: positions from computer-vs-computer games. The playing-out
+// happens in huntFen (coach.js) so it can run off the page thread -- it is
+// the longest the app ever blocks for. Here we only unpack the result.
+async function huntPosition(kind) {
+  const fen = await thinkHunt(kind);
+  if (!fen) return null;
+  const pos = new Position(fen);
+  const answer = threatsTo(pos, kind === 'win' ? BLACK : WHITE, 200);
+  return answer.length ? { pos, answer } : null;
 }
 
 function screenHunt() {
@@ -1219,7 +1208,7 @@ function screenHunt() {
   main.className = 'with-board';
   addToMain(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el), panel));
   const ROUNDS = 10;
-  let round = 0, score = 0, cur = null, solved = false, tries = 0, timer = 0, dead = false;
+  let round = 0, score = 0, cur = null, solved = false, tries = 0, timer = 0, dead = false, pending = null;
   const head = h('div', { class: 'kicker' });
   const prompt = h('div', { class: 'big-prompt' });
   const fb = h('div', { class: 'feedback' });
@@ -1228,6 +1217,9 @@ function screenHunt() {
   const tint = {};
   let extra = {};
   const paint = () => { board.pos = cur ? cur.pos : new Position(START_FEN); board.marks = Object.assign({ tint }, extra); board.render(); };
+  // One position, either kind, never null twice for the same reason.
+  const makeOne = () => { const k = Math.random() < 0.5 ? 'win' : 'save';
+    return huntPosition(k).then(c => c || huntPosition(k === 'win' ? 'save' : 'win')).catch(() => null); };
   const next = () => {
     if (round >= ROUNDS) return finish();
     round++; solved = false; tries = 0; extra = {};
@@ -1235,16 +1227,22 @@ function screenHunt() {
     head.textContent = `Position ${round} of ${ROUNDS} · Score ${score}`;
     prompt.textContent = 'Setting up a position…';
     fb.textContent = ''; fb.className = 'feedback'; actions.textContent = '';
-    timer = setTimeout(() => {
+    // Usually already waiting: it was started while the last one was on screen.
+    const coming = pending || makeOne();
+    pending = null;
+    timer = setTimeout(async () => {
       if (dead) return;
-      const kind = Math.random() < 0.5 ? 'win' : 'save';
-      cur = huntPosition(kind) || huntPosition(kind === 'win' ? 'save' : 'win');
+      cur = await coming;
+      // Setting one up takes seconds; the drill may have been left by now.
+      if (dead) return;
       if (!cur) { prompt.textContent = 'I couldn\'t set up a position. Try again.'; actions.append(h('button', { type: 'button', class: 'btn', onclick: () => { round--; next(); } }, 'Try again')); return; }
       cur.kind = threatsTo(cur.pos, BLACK, 200).length ? 'win' : 'save';
       window.__lanternHunt = cur; // handy for testing
       if (cur.kind === 'win') prompt.innerHTML = 'You\'re White. Tap a <b>black piece you can win</b>: it\'s attacked and not protected well enough.';
       else prompt.innerHTML = 'You\'re White. One of <b>your pieces is in danger</b>. Tap it.';
       paint();
+      // Get the next one under way while they look at this one.
+      if (round < ROUNDS) pending = makeOne();
     }, 30);
   };
   const finish = () => {
@@ -1294,7 +1292,7 @@ function screenHunt() {
     },
   };
   next();
-  return { destroy() { dead = true; clearTimeout(timer); } };
+  return { destroy() { dead = true; clearTimeout(timer); pending = null; Think.drop('bg'); } };
 }
 
 if (typeof document !== 'undefined') {

@@ -8,7 +8,9 @@ Plain HTML, CSS and JavaScript with no build tools or libraries.
 - build.js: run `node build.js` to make dist/index.html (one self-contained page) and dist/vercel.json
 - test/: `node test/perft.js` (move generation), `node test/hash.js` (Zobrist hashing),
   `node test/coach.js`, `node test/lessons.js`, `node test/goals.js`, `node test/levels.js`
-  (the opponent levels are in the right order), `node test/smoke.js`
+  (the opponent levels are in the right order), `node test/think.js` (the app still works
+  where Web Workers are refused), `node test/hunt-time.js` (how long a Danger hunt position
+  takes to set up), `node test/smoke.js`
 - test/bench.js: `nodes` for search efficiency, `match` and `timed` to play the working
   tree against a past commit. Both play each opening twice with the engines swapped and
   all randomness off, so colour cancels and identical engines score exactly 50%.
@@ -48,6 +50,29 @@ Deploy: upload dist/index.html and dist/vercel.json ({"framework": null}) as a s
 From a USB stick or a local folder: open dist/index.html directly. The page loads no scripts,
 styles or images of its own, so it works with no network and no server.
 
+## Where the thinking happens
+
+The search blocks whoever runs it. On the page's own thread that is up to 1.8 seconds a move at
+the hardest level, and up to fifteen seconds to set up a Danger hunt position -- time in which
+nothing animates, scrolling is dead and taps do nothing. A child reads that as a crash.
+
+So `src/think.js` runs the three slow jobs (the computer's move, a hint, and a hunt position) in
+Web Workers. The worker is built from a Blob with the engine, search and coach sources carried
+along inside the page as a string, because a worker loaded from a second file would not survive
+being copied onto a USB stick, and one file is the whole point. That duplication is what takes
+the bundle from about 240 KB to about 310 KB.
+
+There are two lanes. A worker handles one message at a time, and the hunt's long job would
+otherwise sit in front of the move a player is waiting for.
+
+Only moves cross between threads, as four characters of UCI; nothing rebuilds a `Position` from a
+structured clone. If workers are refused -- an old browser, a strict policy -- every call falls
+back to running on the page's own thread, because a frozen app is still better than no app.
+`test/think.js` covers that path, since Node has no `Worker` and so always takes it.
+
+The Danger hunt starts setting up the next position as soon as the current one appears, so only
+the first round of ten waits for it.
+
 ## Checking a machine before you trust it
 
 `node tools/build-check.js` builds `dist/check.html`, a single self-contained page that answers
@@ -55,11 +80,12 @@ styles or images of its own, so it works with no network and no server.
 stick next to `index.html`, open it on the target device, and leave it for half a minute. It
 reports whether the page opened from `file://` at all, whether the browser allows saving, whether
 background workers are available, what the device is, and -- by running the real engine -- how
-fast it thinks and how long the screen freezes at each level. It makes no network requests; the
+fast it thinks and how long the computer takes to decide at each level. Where workers are refused,
+that decision time is frozen screen, and the page says so. It makes no network requests; the
 Copy button is the only way anything leaves the machine.
 
-The freezes it reports are capped by each level's own time limit, so a slow machine does not
-freeze for longer than a fast one. What a slow machine loses is depth, not responsiveness.
+The times it reports are capped by each level's own time limit, so a slow machine does not take
+longer than a fast one. What a slow machine loses is depth, not responsiveness.
 
 ## Where progress is kept
 

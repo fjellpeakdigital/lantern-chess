@@ -353,7 +353,9 @@ class Searcher {
         // search a copy: a timeout can leave the copy half-moved
         result = this.rootScores(pos.clone(), d, margin, result && result[0] ? result[0].move : null);
         result.depth = d;
-        if (Math.abs(result[0].score) > MATE - 100) break;
+        // No legal moves at all: the game is over, and there is nothing to
+        // deepen. Callers get an empty list rather than a thrown TypeError.
+        if (!result.length || Math.abs(result[0].score) > MATE - 100) break;
       } catch (e) {
         if (e.message !== 'timeout') throw e;
         break;
