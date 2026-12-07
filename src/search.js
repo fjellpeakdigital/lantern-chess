@@ -144,6 +144,35 @@ function evaluate(pos) {
 
 const MATE = 100000;
 
+// ---------------------------------------------------------------------------
+// Transposition table
+//
+// The same position is reached by many different move orders, and iterative
+// deepening visits most of them again at every depth. Remembering what a
+// position was worth, and which move was best there, is the single biggest
+// saving available to a search this shape.
+//
+// One flat set of typed arrays, indexed by the low half of the Zobrist hash.
+// Both halves are stored as well, so an entry is only trusted when the whole
+// hash matches and we are not reading a different position that happened to
+// land on the same slot.
+// ---------------------------------------------------------------------------
+const TT_BITS = 18, TT_SIZE = 1 << TT_BITS, TT_MASK = TT_SIZE - 1;
+const TT_LO = new Int32Array(TT_SIZE), TT_HI = new Int32Array(TT_SIZE);
+const TT_SCORE = new Int32Array(TT_SIZE), TT_MOVE = new Int32Array(TT_SIZE);
+const TT_DEPTH = new Int8Array(TT_SIZE), TT_FLAG = new Int8Array(TT_SIZE), TT_GEN = new Uint8Array(TT_SIZE);
+const TT_EMPTY = 0, TT_EXACT = 1, TT_LOWER = 2, TT_UPPER = 3;
+let ttGeneration = 0;
+function ttClear() {
+  TT_FLAG.fill(0); TT_MOVE.fill(0); TT_DEPTH.fill(0); TT_GEN.fill(0);
+  ttGeneration = 0;
+}
+// Mate scores count from the root, so they have to be shifted by the ply they
+// were found at before being stored, and shifted back when read.
+const ttToStore = (sc, ply) => (sc > MATE - 1000 ? sc + ply : sc < -MATE + 1000 ? sc - ply : sc);
+const ttFromStore = (sc, ply) => (sc > MATE - 1000 ? sc - ply : sc < -MATE + 1000 ? sc + ply : sc);
+
+
 class Searcher {
   constructor(opts = {}) {
     this.timeLimit = opts.timeLimit || 1000;
@@ -196,21 +225,48 @@ class Searcher {
   }
   search(pos, depth, alpha, beta, ply) {
     this.tick();
+    if (ply > 0 && pos.halfmove >= 100) return 0;
+
+    // What the table already knows about this position.
+    const slot = pos.hlo & TT_MASK;
+    let ttMove = null;
+    if (TT_FLAG[slot] !== TT_EMPTY && TT_LO[slot] === pos.hlo && TT_HI[slot] === pos.hhi) {
+      if (TT_DEPTH[slot] >= depth && depth > 0) {
+        const sc = ttFromStore(TT_SCORE[slot], ply), f = TT_FLAG[slot];
+        if (f === TT_EXACT) return sc;
+        if (f === TT_LOWER) { if (sc >= beta) return sc; }
+        else if (sc <= alpha) return sc;
+      }
+      const packed = TT_MOVE[slot];
+      if (packed) ttMove = { from: packed & 63, to: (packed >> 6) & 63, promo: (packed >> 12) & 7 };
+    }
+
     if (depth <= 0) return this.qsearch(pos, alpha, beta, ply, 0);
-    if (pos.halfmove >= 100) return 0;
     const ms = pos.legalMoves();
     if (!ms.length) return pos.inCheck() ? -MATE + ply : 0;
     const ext = pos.inCheck() && ply < 8 ? 1 : 0;
-    this.orderMoves(ms);
-    let best = -Infinity;
+    this.orderMoves(ms, ttMove);
+    const alphaOrig = alpha;
+    let best = -Infinity, bestMove = null;
     for (const m of ms) {
       pos.make(m); const sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1); pos.unmake(m);
-      if (sc > best) best = sc;
+      if (sc > best) { best = sc; bestMove = m; }
       if (sc > alpha) alpha = sc;
       if (alpha >= beta) break;
     }
+
+    // Depth-preferred, but an entry left over from an earlier search always gives way.
+    if (TT_FLAG[slot] === TT_EMPTY || TT_GEN[slot] !== ttGeneration || TT_DEPTH[slot] <= depth) {
+      TT_LO[slot] = pos.hlo; TT_HI[slot] = pos.hhi;
+      TT_SCORE[slot] = ttToStore(best, ply);
+      TT_DEPTH[slot] = depth > 127 ? 127 : depth;
+      TT_FLAG[slot] = best <= alphaOrig ? TT_UPPER : best >= beta ? TT_LOWER : TT_EXACT;
+      TT_GEN[slot] = ttGeneration;
+      TT_MOVE[slot] = bestMove ? (bestMove.from | (bestMove.to << 6) | ((bestMove.promo || 0) << 12)) : 0;
+    }
     return best;
   }
+
   // Score every root move. Moves more than `margin` below the best get an upper bound only.
   rootScores(pos, depth, margin = 0, first = null) {
     const ms = this.orderMoves(pos.legalMoves(), first);
@@ -231,6 +287,7 @@ class Searcher {
   // Iterative deepening; returns scored root moves from the deepest finished depth.
   analyze(pos, maxDepth, margin = 0) {
     this.deadline = Date.now() + this.timeLimit; this.stop = false; this.nodes = 0;
+    ttGeneration = (ttGeneration + 1) & 255;
     let result = null;
     for (let d = 1; d <= maxDepth; d++) {
       try {
