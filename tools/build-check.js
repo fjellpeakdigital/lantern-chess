@@ -38,7 +38,22 @@ function row(label, value, verdict, note) {
   box.appendChild(el);
 }
 function say(t) { document.getElementById('doing').textContent = t; }
-function tick() { return new Promise(function (r) { requestAnimationFrame(function () { setTimeout(r, 20); }); }); }
+// Yield, so the page can paint between checks.
+//
+// A tab the browser is not drawing -- backgrounded, occluded, or on some
+// locked-down setups simply never composited -- does not fire
+// requestAnimationFrame at all, and waiting only on that leaves this page
+// stuck at 'Measuring...' for ever with nothing to explain itself. So race a
+// frame against a timer: the timer always arrives, and the frame is only a
+// chance to paint first.
+function tick() {
+  return new Promise(function (r) {
+    var done = false;
+    var go = function () { if (done) return; done = true; setTimeout(r, 0); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+    setTimeout(go, 120);
+  });
+}
 
 // --- 1. how the page was opened ------------------------------------------
 function checkProtocol() {
@@ -129,12 +144,26 @@ async function checkSpeed() {
   var t1 = (performance && performance.now ? performance.now() : Date.now());
   var ms = t1 - t0;
   var nps = Math.round(s.nodes / (ms / 1000));
-  var verdict = nps > 400000 ? 'ok' : nps > 150000 ? 'warn' : 'bad';
-  var note = nps > 400000 ? 'A fast machine. The computer will feel quick at every level.'
-    : nps > 150000 ? 'A middling machine. The hardest level will take a noticeable pause.'
-    : 'A slow machine. Expect long pauses on the harder levels.';
-  row('Thinking speed', Math.round(ms) + ' ms to look 4 moves ahead (' + nps.toLocaleString() + ' positions a second)', verdict,
-    note + ' This is the number to compare between machines: the freezes below are capped by each level&rsquo;s own time limit, so a slow machine does not freeze for longer, it just does not see as far.');
+  // Where the thinking happens off to one side, this number is about playing
+  // strength and not about waiting: every level stops at its own time limit
+  // either way, so a slow machine answers just as quickly and simply does not
+  // see as far while it does. Calling that 'slow, expect long pauses' would
+  // contradict the green rows underneath it.
+  var verdict, note;
+  if (workerOk) {
+    verdict = nps >= 80000 ? 'ok' : 'warn';
+    note = (nps >= 250000 ? 'A fast machine. Every level plays at its full strength here.'
+      : nps >= 80000 ? 'A middling machine. The computer answers just as quickly, it simply sees a little less far while it thinks, so the hardest levels play slightly easier here than on a fast computer. For learning on, that is no bad thing.'
+      : 'A slow machine. The computer still answers within the time each level allows, but it sees much less far, so Sharp and Toughest will play noticeably easier here than they would elsewhere.')
+      + ' This is the number to compare between machines.';
+  } else {
+    verdict = nps > 400000 ? 'ok' : nps > 150000 ? 'warn' : 'bad';
+    note = (nps > 400000 ? 'A fast machine. The computer will feel quick at every level.'
+      : nps > 150000 ? 'A middling machine. The hardest level will take a noticeable pause.'
+      : 'A slow machine. Expect long pauses on the harder levels.')
+      + ' Because this device will not think in the background, those pauses are frozen screen. They are capped by each level&rsquo;s own time limit, so a slow machine does not freeze for longer than a fast one, it just does not see as far while it does.';
+  }
+  row('Thinking speed', Math.round(ms) + ' ms to look 4 moves ahead (' + nps.toLocaleString() + ' positions a second)', verdict, note);
   return nps;
 }
 
