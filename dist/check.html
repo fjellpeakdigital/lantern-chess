@@ -905,8 +905,17 @@ class Searcher {
 // a threat ignored. `slip` is how often that happens, `slipMax` is the most it
 // will throw away (in hundredths of a pawn), and `vary` keeps the opening from
 // being the same game every time.
+//
+// Worth knowing before tuning these: a lower rung gets easier mostly by missing
+// what you leave hanging, not by hanging more itself. Taking Beginner from .55
+// to .7 dropped the share of free material it punishes from about half to about
+// a third, while the share of its own moves leaving a piece loose hardly moved,
+// because in any given position there are far more slightly-worse moves than
+// piece-dropping ones. Beginner's slipMax of 700 lets a rook go but never a
+// queen, which is the line between a game a child can win and one they are
+// handed.
 const LEVELS = [
-  { name: 'Beginner', blurb: 'Often leaves pieces where you can take them. Great for your first games.', depth: 2, q: true, time: 300, slip: 0.55, slipMax: 400, vary: 30 },
+  { name: 'Beginner', blurb: 'Lets a lot go by, and often leaves something you can take. Great for your first games.', depth: 2, q: true, time: 300, slip: 0.7, slipMax: 700, vary: 30 },
   { name: 'Casual', blurb: 'Takes what you leave hanging, but still misses a lot.', depth: 3, q: true, time: 500, slip: 0.3, slipMax: 300, vary: 25 },
   { name: 'Steady', blurb: 'Punishes loose pieces. Slips only now and then.', depth: 4, q: true, time: 800, slip: 0.12, slipMax: 200, vary: 20 },
   { name: 'Sharp', blurb: 'Looks several moves ahead. A real fight for a beginner.', depth: 6, q: true, time: 1200, slip: 0.04, slipMax: 120, vary: 15 },
