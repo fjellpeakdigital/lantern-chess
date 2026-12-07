@@ -273,6 +273,11 @@ dialog.settings::backdrop { background: rgba(10,10,20,.5); }
 .set-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
 select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); min-height: 40px; }
 .set-pair { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* a lesson that checks a whole unit, and its steps, which cannot be skipped */
+.check-badge { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; background: color-mix(in srgb, var(--accent) 22%, var(--card)); color: var(--accent-strong); border: 1px solid var(--accent); }
+.lesson-list a.is-check span:nth-child(2) { font-weight: 650; }
+.gate-note { align-self: center; }
 .warn-text { color: var(--bad); }
 
 /* shown when the browser refuses to save anything (page opened as a local file) */
@@ -2012,6 +2017,14 @@ const UNITS = [
           { fen: '8/8/4k3/8/8/3K4/8/8 w - - 0 1', text: '<p>A game is also a draw when:</p><ul><li>Neither side has enough pieces left to checkmate, like king against king.</li><li>The same position happens three times.</li><li>50 moves go by for each player with no capture and no pawn move.</li><li>Both players agree to a draw.</li></ul>', task: { type: 'info' } },
         ]
       },
+      {
+        id: 'rules-check', title: 'Check: the rules', check: true, steps: [
+          { fen: '6k1/5ppp/8/8/8/8/8/R6K w - - 0 1', text: '<p>No hints this time. Checkmate Black in one move.</p>', mustPass: true, task: { type: 'move', rules: ['mate'], ok: 'Checkmate. The rook covers the whole back rank, and Black’s own pawns block every escape.' } },
+          { fen: 'rnbqk2r/pppp1ppp/5n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1', text: '<p>Castle kingside.</p>', mustPass: true, task: { type: 'move', rules: ['castleK'], ok: 'Castled. The king is tucked away in the corner and the rook comes toward the middle.' } },
+          { fen: '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', text: '<p>Black has just pushed a pawn from d7 to d5, straight past your pawn. Take it.</p>', mustPass: true, task: { type: 'move', rules: ['ep'], ok: 'En passant: the one capture where your pawn does not land on the square it captured on. You only get it on the very next move.' } },
+          { fen: '7k/4P3/8/8/8/8/8/4K3 w - - 0 1', text: '<p>Turn your pawn into a queen.</p>', mustPass: true, task: { type: 'move', rules: ['promote'], ok: 'A new queen. A pawn that reaches the far end becomes a queen, a rook, a bishop or a knight.' } },
+        ]
+      },
     ]
   },
   {
@@ -2086,6 +2099,18 @@ const UNITS = [
           ] } },
         ]
       },
+      {
+        id: 'read-check', title: 'Check: reading the board', check: true, steps: [
+          { fen: EMPTY_FEN, text: '<p>Find these squares, with no labels to help this time.</p>', mustPass: true, task: { type: 'find', count: 6 } },
+          { fen: EMPTY_FEN, text: '', mustPass: true, task: { type: 'name', count: 5 } },
+          { fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/1P2P3/3P1N2/P1P2PPP/RNBQKB1R w KQkq - 0 5', text: '<p>One black piece can be taken for free. Tap it.</p>', mustPass: true, task: { type: 'pick', answer: { hanging: 'b' }, ok: 'That is the one: you attack it, and nothing of Black’s is defending it.', wrong: 'That one is safe. Look for a black piece that one of yours attacks and nothing protects.' } },
+          { fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1', text: '', mustPass: true, task: { type: 'choice', q: 'A bishop is worth 3 points. Which trade would leave you best off?', options: [
+            { t: 'Give up the bishop to win a rook', ok: true, why: 'A rook is worth 5 and a bishop 3, so you come out 2 points ahead. Winning a rook for a bishop or a knight even has its own name: the exchange.' },
+            { t: 'Give up the bishop to win a knight', why: 'A knight is worth about 3, the same as a bishop, so that trade is roughly even rather than better.' },
+            { t: 'Give up the bishop to win two pawns', why: 'Two pawns are worth 2 and a bishop is worth 3, so you would come out a point down.' },
+          ] } },
+        ]
+      },
     ]
   },
   {
@@ -2123,6 +2148,17 @@ const UNITS = [
           ] } },
           { fen: '8/5k2/8/1P6/8/8/5K2/8 w - - 0 1', text: '<p>Your pawn on b5 is a <b>passed pawn</b>: no black pawn can block or capture it. Black\'s king is too far away to catch it. Race it to the end and promote. The computer will try to stop you.</p>', task: { type: 'play', goal: 'promote', level: 3, maxMoves: 6, ok: 'Promoted! A passed pawn is a huge weapon in the endgame.' } },
           { fen: '8/8/8/4k3/8/8/8/3QK3 w - - 0 1', text: '<p><b>Challenge:</b> checkmate a lone king with your king and queen.</p><p>Use the queen to push the black king to the edge (keep her a knight\'s move away from it), then bring your own king close to help. Watch out for stalemate! Press Hint if you get stuck.</p>', task: { type: 'play', goal: 'mate', level: 3, maxMoves: 50, ok: 'Checkmate! This is a pattern every player needs to know.' } },
+        ]
+      },
+      {
+        id: 'plan-check', title: 'Check: making a plan', check: true, steps: [
+          { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', text: '<p>It is move two. Bring a piece out toward the middle, to a square where it cannot simply be taken.</p>', mustPass: true, task: { type: 'move', rules: ['develop', 'safePiece'], ok: 'A piece off the back rank and pointing at the centre. Knights and bishops first, before the queen.' } },
+          { fen: 'rnbqk2r/pppp1ppp/5n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1', text: '<p>Both knights and a bishop are already out. What is next on the opening checklist?</p>', mustPass: true, task: { type: 'move', rules: ['castle'], ok: 'Castle. Get the king to safety early, while the board is still crowded.' } },
+          { fen: '3r2k1/pp3ppp/8/8/8/8/PP3PPP/3R2K1 w - - 0 1', text: '', mustPass: true, task: { type: 'choice', q: 'Both rooks already sit on the only open file. Whose rook is better placed?', options: [
+            { t: 'Neither: they just trade each other off', ok: true, why: 'Right. An open file only helps if your rook gets there first, or stays after the other one goes. Here they simply stare at each other.' },
+            { t: 'White, because White moves first', why: 'Moving first does not win the file when the rooks face each other: whoever captures gets captured back.' },
+            { t: 'Black, because that rook is nearer the middle', why: 'Count the squares. Both rooks are the same distance away, on the same file.' },
+          ] } },
         ]
       },
     ]
@@ -2187,6 +2223,13 @@ const UNITS = [
       {
         id: 'together', title: 'Put it all together', steps: [
           { fen: START_FEN, text: '<p>You know how the pieces move, how to read the board, how to make a plan and how to spot danger.</p><p>Now play a game against the computer with the coach on. It warns you before a mistake and points out dangers and chances as you play.</p>', task: { type: 'info', cta: 'play' } },
+        ]
+      },
+      {
+        id: 'danger-check', title: 'Check: spotting danger', check: true, steps: [
+          { fen: 'r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5', text: '<p>One of your own pieces can be taken for free. Tap it.</p>', mustPass: true, task: { type: 'pick', answer: { hanging: 'w' }, ok: 'That is the one. Attacked, and nothing of yours is defending it.', wrong: 'That piece is safe. Look for one of yours that Black attacks and nothing protects.' } },
+          { fen: 'r2qk2r/ppp2ppp/2n5/4p3/2B1n3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 0 1', text: '<p>Three captures are available here. Only one of them actually wins material. Find it.</p>', mustPass: true, task: { type: 'move', rules: ['wins'], ok: 'The only capture that wins anything. The other two hand back more than they take.' } },
+          { fen: 'rnbqkbnr/pppp1ppp/8/8/4p3/2N2N2/PPPPPPPP/R1BQKB1R w KQkq - 0 3', text: '<p>Black’s pawn attacks your knight on f3. Deal with it, and do not leave anything else hanging.</p>', mustPass: true, task: { type: 'move', rules: ['noHanging'], ok: 'Nothing of yours is left to be taken. Checking that after every single move is the habit that wins beginner games.' } },
         ]
       },
     ]
@@ -3127,9 +3170,10 @@ function screenLearn() {
         h('div', null, h('h2', null, u.title), h('p', { class: 'muted' }, u.blurb)),
         h('span', { class: 'unit-count' + (n === u.lessons.length ? ' all' : '') }, `${n}/${u.lessons.length}`)),
       h('ol', { class: 'lesson-list' }, u.lessons.map(l => h('li', null,
-        h('a', { href: `#/lesson/${u.id}/${l.id}`, class: d[l.id] ? 'done' : '' },
+        h('a', { href: `#/lesson/${u.id}/${l.id}`, class: (d[l.id] ? 'done' : '') + (l.check ? ' is-check' : '') },
           h('span', { class: 'tick', 'aria-hidden': 'true', html: d[l.id] ? '&#10003;' : '' }),
           h('span', null, l.title),
+          l.check ? h('span', { class: 'check-badge' }, 'Check') : null,
           h('span', { class: 'sr-only' }, d[l.id] ? ' (done)' : '')))))));
   });
   return null;
@@ -3179,7 +3223,8 @@ function screenLesson(uid, lid) {
       for (const b of ctx.extra) actions.append(b);
       const label = last ? 'Finish' : 'Next';
       if (ctx.done) actions.append(h('button', { type: 'button', class: 'btn primary', onclick: () => (last ? finish() : show(i + 1)) }, label));
-      else actions.append(h('button', { type: 'button', class: 'btn ghost skip', onclick: () => (last ? finish() : show(i + 1)) }, 'Skip'));
+      else if (!gated(step)) actions.append(h('button', { type: 'button', class: 'btn ghost skip', onclick: () => (last ? finish() : show(i + 1)) }, 'Skip'));
+      else actions.append(h('span', { class: 'muted small gate-note' }, 'Finish this one to go on. Use "Show me" if you are stuck.'));
     }
     runner = makeRunner(ctx);
     renderActions();
@@ -3197,8 +3242,8 @@ function screenLesson(uid, lid) {
     board.marks = {}; board.render();
     panel.append(h('div', { class: 'complete' },
       h('div', { class: 'complete-logo', html: LOGO }),
-      h('h2', null, 'Lesson complete!'),
-      h('p', null, `You finished "${lesson.title}".`),
+      h('h2', null, lesson.check ? 'Check passed!' : 'Lesson complete!'),
+      h('p', null, lesson.check ? `You showed you can do everything in "${unit.title}".` : `You finished "${lesson.title}".`),
       h('div', { class: 'actions' },
         nxt ? h('a', { class: 'btn primary', href: `#/lesson/${nxt.unit.id}/${nxt.lesson.id}` }, `Next: ${nxt.lesson.title}`) : h('a', { class: 'btn primary', href: '#/play' }, 'Play a game'),
         h('a', { class: 'btn ghost', href: '#/learn' }, 'All lessons'))));
@@ -3207,6 +3252,11 @@ function screenLesson(uid, lid) {
   show(0);
   return { destroy() { if (runner && runner.destroy) runner.destroy(); } };
 }
+
+// A step that cannot be skipped. Never a 'play' task: losing a game you are
+// asked to win is not something 'Show me' can rescue.
+const GATEABLE = ['move', 'pick', 'choice', 'predict', 'targets', 'squares'];
+function gated(step) { return !!step.mustPass && GATEABLE.includes(step.task.type); }
 
 function stepMarks(step, pos) {
   const mk = step.marks || {}, out = { arrows: [], rings: [] };

@@ -193,9 +193,10 @@ function screenLearn() {
         h('div', null, h('h2', null, u.title), h('p', { class: 'muted' }, u.blurb)),
         h('span', { class: 'unit-count' + (n === u.lessons.length ? ' all' : '') }, `${n}/${u.lessons.length}`)),
       h('ol', { class: 'lesson-list' }, u.lessons.map(l => h('li', null,
-        h('a', { href: `#/lesson/${u.id}/${l.id}`, class: d[l.id] ? 'done' : '' },
+        h('a', { href: `#/lesson/${u.id}/${l.id}`, class: (d[l.id] ? 'done' : '') + (l.check ? ' is-check' : '') },
           h('span', { class: 'tick', 'aria-hidden': 'true', html: d[l.id] ? '&#10003;' : '' }),
           h('span', null, l.title),
+          l.check ? h('span', { class: 'check-badge' }, 'Check') : null,
           h('span', { class: 'sr-only' }, d[l.id] ? ' (done)' : '')))))));
   });
   return null;
@@ -245,7 +246,8 @@ function screenLesson(uid, lid) {
       for (const b of ctx.extra) actions.append(b);
       const label = last ? 'Finish' : 'Next';
       if (ctx.done) actions.append(h('button', { type: 'button', class: 'btn primary', onclick: () => (last ? finish() : show(i + 1)) }, label));
-      else actions.append(h('button', { type: 'button', class: 'btn ghost skip', onclick: () => (last ? finish() : show(i + 1)) }, 'Skip'));
+      else if (!gated(step)) actions.append(h('button', { type: 'button', class: 'btn ghost skip', onclick: () => (last ? finish() : show(i + 1)) }, 'Skip'));
+      else actions.append(h('span', { class: 'muted small gate-note' }, 'Finish this one to go on. Use "Show me" if you are stuck.'));
     }
     runner = makeRunner(ctx);
     renderActions();
@@ -263,8 +265,8 @@ function screenLesson(uid, lid) {
     board.marks = {}; board.render();
     panel.append(h('div', { class: 'complete' },
       h('div', { class: 'complete-logo', html: LOGO }),
-      h('h2', null, 'Lesson complete!'),
-      h('p', null, `You finished "${lesson.title}".`),
+      h('h2', null, lesson.check ? 'Check passed!' : 'Lesson complete!'),
+      h('p', null, lesson.check ? `You showed you can do everything in "${unit.title}".` : `You finished "${lesson.title}".`),
       h('div', { class: 'actions' },
         nxt ? h('a', { class: 'btn primary', href: `#/lesson/${nxt.unit.id}/${nxt.lesson.id}` }, `Next: ${nxt.lesson.title}`) : h('a', { class: 'btn primary', href: '#/play' }, 'Play a game'),
         h('a', { class: 'btn ghost', href: '#/learn' }, 'All lessons'))));
@@ -273,6 +275,11 @@ function screenLesson(uid, lid) {
   show(0);
   return { destroy() { if (runner && runner.destroy) runner.destroy(); } };
 }
+
+// A step that cannot be skipped. Never a 'play' task: losing a game you are
+// asked to win is not something 'Show me' can rescue.
+const GATEABLE = ['move', 'pick', 'choice', 'predict', 'targets', 'squares'];
+function gated(step) { return !!step.mustPass && GATEABLE.includes(step.task.type); }
 
 function stepMarks(step, pos) {
   const mk = step.marks || {}, out = { arrows: [], rings: [] };
