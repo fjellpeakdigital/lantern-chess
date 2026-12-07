@@ -40,6 +40,28 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 const CASTLE_MASK = new Array(64).fill(15);
 CASTLE_MASK[0] = 15 & ~2; CASTLE_MASK[7] = 15 & ~1; CASTLE_MASK[4] = 15 & ~3;
 CASTLE_MASK[56] = 15 & ~8; CASTLE_MASK[63] = 15 & ~4; CASTLE_MASK[60] = 15 & ~12;
+// ---------------------------------------------------------------------------
+// Zobrist hashing
+//
+// Every position carries a hash that make() and unmake() keep up to date, so
+// the search can look a position up without rebuilding a FEN string for it.
+// JavaScript has no 64-bit integer that is fast to XOR, so the hash is two
+// 32-bit halves kept side by side.
+// ---------------------------------------------------------------------------
+const ZP_LO = new Int32Array(16 * 64), ZP_HI = new Int32Array(16 * 64);
+const ZC_LO = new Int32Array(16), ZC_HI = new Int32Array(16);
+const ZE_LO = new Int32Array(8), ZE_HI = new Int32Array(8);
+let ZS_LO = 0, ZS_HI = 0;
+(function initZobrist() {
+  // A fixed seed, so the same position hashes the same on every machine.
+  let x = 0x9e3779b9 | 0;
+  const rnd = () => { x ^= x << 13; x |= 0; x ^= x >>> 17; x ^= x << 5; x |= 0; return x; };
+  for (let i = 0; i < 16 * 64; i++) { ZP_LO[i] = rnd(); ZP_HI[i] = rnd(); }
+  for (let i = 0; i < 16; i++) { ZC_LO[i] = rnd(); ZC_HI[i] = rnd(); }
+  for (let i = 0; i < 8; i++) { ZE_LO[i] = rnd(); ZE_HI[i] = rnd(); }
+  ZS_LO = rnd(); ZS_HI = rnd();
+})();
+
 
 function mkMove(from, to, piece, captured, promo, flags) {
   return { from, to, piece, captured: captured || 0, promo: promo || 0, flags: flags || 0 };
@@ -97,6 +119,7 @@ class Position {
     this.board = new Int8Array(64);
     this.turn = WHITE; this.castling = 0; this.ep = -1; this.halfmove = 0; this.fullmove = 1;
     this.kings = [-1, -1];
+    this.hlo = 0; this.hhi = 0;
     this.stack = [];
     if (fen) this.load(fen);
   }
@@ -133,7 +156,21 @@ class Position {
     if (b[63] !== (BLACK | ROOK)) this.castling &= ~4;
     if (b[56] !== (BLACK | ROOK)) this.castling &= ~8;
     this.stack = [];
+    this.computeHash();
     return this;
+  }
+
+  // Recomputes the hash from scratch. make()/unmake() keep it current after this.
+  computeHash() {
+    let lo = 0, hi = 0;
+    for (let s = 0; s < 64; s++) {
+      const p = this.board[s];
+      if (p) { const i = p * 64 + s; lo ^= ZP_LO[i]; hi ^= ZP_HI[i]; }
+    }
+    lo ^= ZC_LO[this.castling]; hi ^= ZC_HI[this.castling];
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
+    if (this.turn === BLACK) { lo ^= ZS_LO; hi ^= ZS_HI; }
+    this.hlo = lo | 0; this.hhi = hi | 0;
   }
 
   fen() {
@@ -154,13 +191,15 @@ class Position {
     return `${s} ${this.turn === WHITE ? 'w' : 'b'} ${cs || '-'} ${this.ep >= 0 ? sqName(this.ep) : '-'} ${this.halfmove} ${this.fullmove}`;
   }
 
-  // Key for repetition: placement + side + castling + en passant
-  key() { return this.fen().split(' ').slice(0, 4).join(' '); }
+  // Key for repetition: placement + side + castling + en passant, as one
+  // safe integer built from 53 bits of the Zobrist hash.
+  key() { return (this.hhi & 0x1FFFFF) * 4294967296 + (this.hlo >>> 0); }
 
   clone() {
     const p = new Position();
     p.board.set(this.board); p.turn = this.turn; p.castling = this.castling; p.ep = this.ep;
     p.halfmove = this.halfmove; p.fullmove = this.fullmove; p.kings = this.kings.slice();
+    p.hlo = this.hlo; p.hhi = this.hhi;
     return p;
   }
 
@@ -264,21 +303,37 @@ class Position {
 
   make(m) {
     const b = this.board, us = this.turn, them = us ^ 8;
-    this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove]);
+    this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove, this.hlo, this.hhi]);
+    let lo = this.hlo, hi = this.hhi;
+    const xp = (piece, sq) => { const i = piece * 64 + sq; lo ^= ZP_LO[i]; hi ^= ZP_HI[i]; };
+    xp(m.piece, m.from);
     b[m.from] = 0;
-    if (m.flags & FLAG_EP) b[m.to + (us === WHITE ? -8 : 8)] = 0;
-    b[m.to] = m.promo ? (us | m.promo) : m.piece;
+    if (m.flags & FLAG_EP) {
+      const cap = m.to + (us === WHITE ? -8 : 8);
+      xp(m.captured || (them | PAWN), cap);
+      b[cap] = 0;
+    } else if (m.captured) xp(m.captured, m.to);
+    const landed = m.promo ? (us | m.promo) : m.piece;
+    xp(landed, m.to);
+    b[m.to] = landed;
     if (m.flags & FLAG_CASTLE) {
-      if (m.to > m.from) { b[m.from + 1] = b[m.from + 3]; b[m.from + 3] = 0; }
-      else { b[m.from - 1] = b[m.from - 4]; b[m.from - 4] = 0; }
+      const rook = us | ROOK;
+      if (m.to > m.from) { b[m.from + 1] = b[m.from + 3]; b[m.from + 3] = 0; xp(rook, m.from + 3); xp(rook, m.from + 1); }
+      else { b[m.from - 1] = b[m.from - 4]; b[m.from - 4] = 0; xp(rook, m.from - 4); xp(rook, m.from - 1); }
     }
     if ((m.piece & 7) === KING) this.kings[us >> 3] = m.to;
+    lo ^= ZC_LO[this.castling]; hi ^= ZC_HI[this.castling];
     this.castling &= CASTLE_MASK[m.from] & CASTLE_MASK[m.to];
+    lo ^= ZC_LO[this.castling]; hi ^= ZC_HI[this.castling];
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
     this.ep = -1;
     if (m.flags & FLAG_DOUBLE) {
       const f = m.to & 7, ep = them | PAWN;
       if ((f > 0 && b[m.to - 1] === ep) || (f < 7 && b[m.to + 1] === ep)) this.ep = (m.from + m.to) >> 1;
     }
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
+    lo ^= ZS_LO; hi ^= ZS_HI;
+    this.hlo = lo | 0; this.hhi = hi | 0;
     this.halfmove = ((m.piece & 7) === PAWN || m.captured) ? 0 : this.halfmove + 1;
     if (us === BLACK) this.fullmove++;
     this.turn = them;
@@ -290,6 +345,7 @@ class Position {
     const us = this.turn;
     const st = this.stack.pop();
     this.castling = st[0]; this.ep = st[1]; this.halfmove = st[2]; this.fullmove = st[3];
+    this.hlo = st[4]; this.hhi = st[5];
     b[m.from] = m.piece;
     if (m.flags & FLAG_EP) { b[m.to] = 0; b[m.to + (us === WHITE ? -8 : 8)] = m.captured; }
     else b[m.to] = m.captured;
@@ -300,8 +356,23 @@ class Position {
     if ((m.piece & 7) === KING) this.kings[us >> 3] = m.from;
   }
 
-  makeNull() { this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove]); this.ep = -1; this.turn ^= 8; }
-  unmakeNull() { const st = this.stack.pop(); this.castling = st[0]; this.ep = st[1]; this.halfmove = st[2]; this.fullmove = st[3]; this.turn ^= 8; }
+  makeNull() {
+    this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove, this.hlo, this.hhi]);
+    let lo = this.hlo, hi = this.hhi;
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
+    lo ^= ZS_LO; hi ^= ZS_HI;
+    this.hlo = lo | 0; this.hhi = hi | 0;
+    this.ep = -1;
+    this.turn ^= 8;
+  }
+
+  unmakeNull() {
+    const st = this.stack.pop();
+    this.castling = st[0]; this.ep = st[1]; this.halfmove = st[2]; this.fullmove = st[3];
+    this.hlo = st[4]; this.hhi = st[5];
+    this.turn ^= 8;
+  }
+
 
   legalMoves(capturesOnly = false) {
     const out = [], us = this.turn;
