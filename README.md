@@ -8,9 +8,7 @@ Built for children learning chess from zero, and for the adults teaching them.
 It is one HTML file. It works offline, from a USB stick, on a locked-down school
 Chromebook, with no network and no server.
 
-<!-- Add a screenshot once you have one:
-![Lantern Chess](docs/screenshot.png)
--->
+![The Lantern Chess home screen, headed "Learn chess with a coach at your side", with cards for Lessons, Play the computer, Play a friend and Practice](docs/home.jpg)
 
 ## What's in it
 
@@ -29,6 +27,12 @@ Chromebook, with no network and no server.
   is why it gets a set of its own.
 - **Play a friend** on the same tablet, with the board turning round between moves if
   you are sitting opposite each other.
+
+![A lesson on the knight: a white knight on d4 walled in on every side by its own pawns, with dots marking the eight squares it can still jump to](docs/lesson.jpg)
+
+*The lesson on the knight. Boxed in on every side by its own pawns, it can still reach
+all eight dots — which is the whole point of the piece, and much easier to see than to
+be told.*
 
 ## Why it is one file
 
