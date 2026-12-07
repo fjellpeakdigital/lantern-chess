@@ -8,7 +8,15 @@ const icon = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.
 // Optional minifying (node build.js --min, needs terser and clean-css installed in MIN_MODULES or node_modules)
 const MIN = process.argv.includes('--min');
 function minify(js, css) {
-  const req = m => require(process.env.MIN_MODULES ? path.join(process.env.MIN_MODULES, m) : m);
+  const req = m => {
+    try { return require(process.env.MIN_MODULES ? path.join(process.env.MIN_MODULES, m) : m); }
+    catch (e) {
+      console.error('build --min needs ' + m + ", which isn't installed here.");
+      console.error('  npm install --no-save terser clean-css   (or point MIN_MODULES at a folder that has them)');
+      console.error('  Plain "node build.js" works without them; it only makes a larger file.');
+      process.exit(1);
+    }
+  };
   const terser = req('terser'), CleanCSS = req('clean-css');
   const out = terser.minify_sync ? terser.minify_sync(js, { compress: { passes: 2 }, mangle: true, format: { comments: false, max_line_len: 160 } }) : null;
   return { js: out.code, css: new CleanCSS({ level: 1, format: { breaks: { afterRuleEnds: true } } }).minify(css).styles };
