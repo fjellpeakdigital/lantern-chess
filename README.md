@@ -48,6 +48,19 @@ Deploy: upload dist/index.html and dist/vercel.json ({"framework": null}) as a s
 From a USB stick or a local folder: open dist/index.html directly. The page loads no scripts,
 styles or images of its own, so it works with no network and no server.
 
+## Checking a machine before you trust it
+
+`node tools/build-check.js` builds `dist/check.html`, a single self-contained page that answers
+"will this actually work here?" on a machine you cannot test from a desk. Copy it onto the USB
+stick next to `index.html`, open it on the target device, and leave it for half a minute. It
+reports whether the page opened from `file://` at all, whether the browser allows saving, whether
+background workers are available, what the device is, and -- by running the real engine -- how
+fast it thinks and how long the screen freezes at each level. It makes no network requests; the
+Copy button is the only way anything leaves the machine.
+
+The freezes it reports are capped by each level's own time limit, so a slow machine does not
+freeze for longer than a fast one. What a slow machine loses is depth, not responsiveness.
+
 ## Where progress is kept
 
 Progress and games are saved in the browser's local storage (keys start with `lantern-chess:`):
