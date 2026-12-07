@@ -6,7 +6,12 @@ Plain HTML, CSS and JavaScript with no build tools or libraries.
 - src/: engine.js (rules), search.js (computer player), coach.js (hints, warnings, explanations),
   lessons.js (4 units, 27 lessons), board.js (board and pieces), play.js (games), ui.js (screens), style.css
 - build.js: run `node build.js` to make dist/index.html (one self-contained page) and dist/vercel.json
-- test/: `node test/perft.js`, `node test/coach.js`, `node test/lessons.js`, `node test/goals.js`, `node test/smoke.js`
+- test/: `node test/perft.js` (move generation), `node test/hash.js` (Zobrist hashing),
+  `node test/coach.js`, `node test/lessons.js`, `node test/goals.js`, `node test/levels.js`
+  (the opponent levels are in the right order), `node test/smoke.js`
+- test/bench.js: `nodes` for search efficiency, `match` and `timed` to play the working
+  tree against a past commit. Both play each opening twice with the engines swapped and
+  all randomness off, so colour cancels and identical engines score exactly 50%.
 - browser-tests/: Playwright scripts used to click through every screen
 
 ## Building
@@ -18,6 +23,13 @@ has a syntax error.
 this folder or from the path in `MIN_MODULES`. Without them the command fails. The two builds
 differ in size only (roughly 150 KB minified against 200 KB plain); both are a single file that
 needs nothing else.
+
+## The computer opponent
+
+Five levels. They all search properly; the weaker ones then choose a worse move some
+of the time, by a bounded amount, so they make the kind of mistake a beginner can learn
+to punish rather than playing nonsense. A level never slips past a mate it can see, and
+never slips into being mated.
 
 ## Running it
 
