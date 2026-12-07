@@ -8,6 +8,11 @@ const ALL_LESSONS = [];
 for (const u of UNITS) for (const l of u.lessons) ALL_LESSONS.push({ unit: u, lesson: l });
 function doneSet() { return store.get('done', {}); }
 function markDone(id) { const d = doneSet(); d[id] = Date.now(); store.set('done', d); recordPractice(); }
+function scenDone() { return store.get('scen-done', {}); }
+function markScenario(id) { const d = scenDone(); if (!d[id]) { d[id] = Date.now(); store.set('scen-done', d); } recordPractice(); }
+function scenSolved() { const d = scenDone(); return ALL_SCENARIOS.filter(x => d[x.item.id]).length; }
+// The first one not yet solved, so the Practice tile can point somewhere.
+function nextScenario() { const d = scenDone(); return ALL_SCENARIOS.find(x => !d[x.item.id]) || null; }
 function nextLesson() { const d = doneSet(); return ALL_LESSONS.find(x => !d[x.lesson.id]) || null; }
 
 // Days the child did something, kept as local dates so 'today' means their
@@ -104,6 +109,8 @@ function route() {
     case 'practice':
       if (parts[1] === 'squares') current = screenSquareDrill();
       else if (parts[1] === 'hunt') current = screenHunt();
+      else if (parts[1] === 'scenarios') current = screenScenarioList();
+      else if (parts[1] === 'scenario') current = screenScenario(parts[2], parts[3]);
       else current = screenPractice();
       break;
     default: current = screenHome();
@@ -159,7 +166,7 @@ function openSettings() {
   let armed = false;
   const reset = h('button', { type: 'button', class: 'btn ghost small', onclick: () => {
     if (!armed) { armed = true; reset.textContent = 'Tap again to clear everything'; reset.classList.add('danger'); return; }
-    store.del('done'); store.del('game'); store.del('game2'); store.del('best-squares'); store.del('best-hunt'); dlg.close(); route();
+    store.del('done'); store.del('game'); store.del('game2'); store.del('scen-done'); store.del('best-squares'); store.del('best-hunt'); dlg.close(); route();
   } }, 'Reset progress');
   const note = h('p', { class: 'muted small' });
   const saveBtn = h('button', { type: 'button', class: 'btn ghost small', onclick: saveProgressFile }, 'Save to a file');
@@ -209,7 +216,12 @@ function bestLine() {
   const parts = [];
   if (bs) parts.push(`${bs} squares`);
   if (bh) parts.push(`${bh} of 10 spotted`);
-  return parts.length ? 'Your best: ' + parts.join(' · ') : null;
+  const best = parts.length ? 'Your best: ' + parts.join(' · ') : null;
+  // Scenarios are not a score, so they are not part of "your best".
+  const scen = scenSolved();
+  if (!scen) return best;
+  const line = `${scen} of ${ALL_SCENARIOS.length} scenarios solved`;
+  return best ? line + ' · ' + best : line;
 }
 function screenHome() {
   setHeader('', null);
@@ -241,7 +253,7 @@ function screenHome() {
       tile('#/learn', 'Lessons', 'Four units: the rules, reading the board, making a plan, spotting danger.', next ? `Next up: ${next.lesson.title}` : 'All done! Revisit any lesson.', WHITE | KNIGHT),
       tile('#/play', 'Play the computer', 'Five levels, from first game to a real fight.', ongoing ? 'You have a game in progress.' : 'The coach explains as you play.', BLACK | KING),
       tile(friendOn ? '#/friendgame' : '#/friend', 'Play a friend', 'Two players, one screen. Sit across from each other and the board turns round after each move.', friendOn ? 'You have a game in progress.' : null, WHITE | QUEEN),
-      tile('#/practice', 'Practice', 'Quick drills: find squares fast and spot pieces in danger.', bestLine(), WHITE | ROOK)));
+      tile('#/practice', 'Practice', 'Scenarios to work through, and quick drills against the clock.', bestLine(), WHITE | ROOK)));
   return null;
 }
 
@@ -852,6 +864,80 @@ function screenPlaySetup() {
 }
 
 // ---------------------------------------------------------------------------
+// Scenarios: a position with a job to do
+//
+// Both kinds of scenario are run by the lesson engine, which needs nothing
+// more than a step to work on and somewhere to put its feedback. So this is
+// mostly a list screen and a context object; the chess is all borrowed.
+// ---------------------------------------------------------------------------
+function screenScenarioList() {
+  setHeader('Scenarios', '#/practice');
+  const d = scenDone();
+  const total = ALL_SCENARIOS.length, done = ALL_SCENARIOS.filter(x => d[x.item.id]).length;
+  addToMain(h('h1', { class: 'page-title' }, 'Scenarios'),
+    h('p', { class: 'muted' }, 'Each one is a position and a job. Some want a single move; some you play out against the computer until the job is done. Nothing is timed, and you can retry as often as you like.'),
+    done ? h('div', { class: 'hero-progress' },
+      h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done, 'aria-label': `${done} of ${total} scenarios solved` },
+        h('span', { class: done === total ? 'all' : '', style: `width:${Math.round((done / total) * 100)}%` })),
+      h('span', { class: 'muted small' }, `${done} of ${total} solved`)) : null);
+  SCENARIO_SETS.forEach(set => {
+    const n = set.items.filter(i => d[i.id]).length;
+    addToMain(h('section', { class: 'unit' },
+      h('div', { class: 'unit-head' },
+        h('span', { class: 'unit-icon', html: pieceSvg(set.icon()) }),
+        h('div', null, h('h2', null, set.title), h('p', { class: 'muted' }, set.blurb)),
+        h('span', { class: 'unit-count' + (n === set.items.length ? ' all' : '') }, `${n}/${set.items.length}`)),
+      h('div', { class: 'bar unit-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': set.items.length, 'aria-valuenow': n, 'aria-label': `${set.title}: ${n} of ${set.items.length} solved` },
+        h('span', { class: n === set.items.length ? 'all' : '', style: `width:${Math.round((n / set.items.length) * 100)}%` })),
+      h('ol', { class: 'lesson-list' }, set.items.map(i => h('li', null,
+        h('a', { href: `#/practice/scenario/${set.id}/${i.id}`, class: d[i.id] ? 'done' : '' },
+          h('span', { class: 'tick', 'aria-hidden': 'true', html: d[i.id] ? '&#10003;' : '' }),
+          h('span', null, i.title),
+          h('span', { class: 'scen-kind' }, i.task.type === 'play' ? 'play it out' : 'one move'),
+          h('span', { class: 'sr-only' }, d[i.id] ? ' (solved)' : '')))))));
+  });
+  return null;
+}
+
+function screenScenario(setId, itemId) {
+  const set = SCENARIO_SETS.find(x => x.id === setId);
+  const item = set && set.items.find(x => x.id === itemId);
+  if (!item) { go('#/practice/scenarios'); return null; }
+  setHeader(item.title, '#/practice/scenarios');
+  const board = new Board();
+  const panel = h('section', { class: 'panel', 'aria-live': 'polite' });
+  const below = h('div', { class: 'below-board' });
+  main.className = 'with-board';
+  addToMain(h('div', { class: 'stage' }, h('div', { class: 'board-col' }, board.el, below), panel));
+  const idx = set.items.indexOf(item), next = set.items[idx + 1] || null;
+  const already = !!scenDone()[item.id];
+  const text = h('div', { class: 'lesson-text', html: item.text || '' });
+  const task = h('div', { class: 'task' });
+  const fb = h('div', { class: 'feedback', role: 'status' });
+  const actions = h('div', { class: 'actions' });
+  panel.append(h('div', { class: 'kicker' }, `${set.title} \u00b7 ${idx + 1} of ${set.items.length}` + (already ? ' \u00b7 solved before' : '')), text, task, fb, actions);
+  const ctx = {
+    step: item, board, task, fb, actions, below, done: false, extra: [],
+    feedback(msg, kind) { fb.className = 'feedback' + (kind ? ' ' + kind : ''); fb.innerHTML = msg || ''; },
+    complete(msg) {
+      if (msg !== undefined) ctx.feedback(msg, 'ok');
+      if (!ctx.done) { ctx.done = true; Sound.play('good'); markScenario(item.id); }
+      renderActions();
+    },
+    renderActions: () => renderActions(),
+  };
+  function renderActions() {
+    actions.textContent = '';
+    for (const b of ctx.extra) actions.append(b);
+    if (ctx.done && next) actions.append(h('a', { class: 'btn primary', href: `#/practice/scenario/${set.id}/${next.id}` }, `Next: ${next.title}`));
+    actions.append(h('a', { class: 'btn' + (ctx.done && !next ? ' primary' : ' ghost'), href: '#/practice/scenarios' }, ctx.done ? 'All scenarios' : 'Leave this one'));
+  }
+  const runner = makeRunner(ctx);
+  renderActions();
+  return { destroy() { if (runner && runner.destroy) runner.destroy(); } };
+}
+
+// ---------------------------------------------------------------------------
 // Play a friend: setup
 //
 // Two children and one tablet. Chess hides nothing, so there is no need for
@@ -1220,13 +1306,16 @@ function screenReview() {
 
 function screenPractice() {
   setHeader('Practice', '#/');
-  const bs = store.get('best-squares', null), bh = store.get('best-hunt', null);
+  const bs = store.get('best-squares', null), bh = store.get('best-hunt', null), scen = scenSolved();
   addToMain(h('h1', { class: 'page-title' }, 'Practice'),
     h('div', { class: 'tiles' },
       h('a', { class: 'tile', href: '#/practice/squares' }, h('span', { class: 'tile-icon', html: pieceSvg(WHITE | KING) }),
         h('span', { class: 'tile-body' }, h('strong', null, 'Find the square'), h('span', null, 'How many squares can you find in 60 seconds?'), bs != null ? h('span', { class: 'tile-sub' }, `Your best: ${bs}`) : null)),
       h('a', { class: 'tile', href: '#/practice/hunt' }, h('span', { class: 'tile-icon', html: pieceSvg(BLACK | KNIGHT) }),
-        h('span', { class: 'tile-body' }, h('strong', null, 'Danger hunt'), h('span', null, '10 fresh positions each time. Spot the piece that\'s in trouble.'), bh != null ? h('span', { class: 'tile-sub' }, `Your best: ${bh} of 10`) : null))));
+        h('span', { class: 'tile-body' }, h('strong', null, 'Danger hunt'), h('span', null, '10 fresh positions each time. Spot the piece that\'s in trouble.'), bh != null ? h('span', { class: 'tile-sub' }, `Your best: ${bh} of 10`) : null)),
+      h('a', { class: 'tile', href: '#/practice/scenarios' }, h('span', { class: 'tile-icon', html: pieceSvg(WHITE | QUEEN) }),
+        h('span', { class: 'tile-body' }, h('strong', null, 'Scenarios'), h('span', null, `${ALL_SCENARIOS.length} positions with a job to do: finish the checkmate, win the piece, save the game.`),
+          h('span', { class: 'tile-sub' }, scen ? `${scen} of ${ALL_SCENARIOS.length} solved` : 'No clock, no scoring. Take as long as you like.')))));
   return null;
 }
 

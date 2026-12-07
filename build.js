@@ -1,7 +1,7 @@
 // Bundles src/ into dist/index.html (one self-contained page)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const src = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
-const JS_FILES = ['engine.js', 'search.js', 'coach.js', 'think.js', 'lessons.js', 'board.js', 'play.js', 'ui.js'];
+const JS_FILES = ['engine.js', 'search.js', 'coach.js', 'think.js', 'lessons.js', 'scenarios.js', 'board.js', 'play.js', 'ui.js'];
 // What the Worker needs. It is built from a Blob at runtime, so this travels
 // inside the page a second time, as a string. That costs about 60 KB and buys
 // a page that does not freeze while the computer thinks -- and it keeps the

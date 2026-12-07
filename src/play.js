@@ -10,7 +10,7 @@
 // storage once at startup and tells the player when nothing will be kept,
 // instead of quietly losing their lessons the next time they open it.
 const STORE_PREFIX = 'lantern-chess:';
-const STORE_KEYS = ['settings', 'done', 'game', 'game2', 'play-prefs', 'friend-prefs', 'best-squares', 'best-hunt', 'days'];
+const STORE_KEYS = ['settings', 'done', 'game', 'game2', 'play-prefs', 'friend-prefs', 'best-squares', 'best-hunt', 'scen-done', 'days'];
 const store = {
   mem: {},
   ok: null, // null until probed, then true or false
@@ -102,6 +102,26 @@ const RESULT_TEXT = {
   repetition: 'Draw: the same position came up three times.',
 };
 
+// What a side could still checkmate with. A 'mate' challenge is lost the
+// moment the piece that made it possible is captured, and saying which piece
+// went is a different and more useful message than 'the game ended'.
+function mateForce(pos, me) {
+  let q = 0, r = 0, b = 0, n = 0, p = 0;
+  for (let s = 0; s < 64; s++) {
+    const x = pos.board[s];
+    if (!x || (x & 8) !== me) continue;
+    const t = x & 7;
+    if (t === QUEEN) q++; else if (t === ROOK) r++; else if (t === BISHOP) b++;
+    else if (t === KNIGHT) n++; else if (t === PAWN) p++;
+  }
+  if (q) return 'queen';
+  if (r > 1) return 'rooks';
+  if (r) return 'rook';
+  if (p) return 'pawn';
+  if (b > 1 || (b && n)) return 'pieces';
+  return null;
+}
+
 // One game (or a lesson's mini game) against the computer
 class PlaySession {
   constructor(o) {
@@ -114,6 +134,7 @@ class PlaySession {
     // never asked for a move because its turn never arrives.
     if (this.two) Object.defineProperty(this, 'me', { get: () => this.pos.turn, configurable: true });
     this.startFen = this.pos.fen();
+    this.force = mateForce(this.pos, this.me);
     this.history = [];
     this.keys = [this.pos.key()];
     this.thinking = false; this.warn = null; this.hint = null; this.notes = []; this.over = null;
@@ -220,8 +241,13 @@ class PlaySession {
     if (this.goal === 'mate') {
       if (st === 'checkmate' && mine) { this.over = { st: 'goal', win: true, text: 'Checkmate!' }; return; }
       if (st === 'stalemate') { this.over = { st: 'goal', win: false, text: 'Stalemate! Black\'s king isn\'t in check but has no legal move, so it\'s a draw. Before each move, make sure the king will still have a square to go to. Try again.' }; return; }
-      let q = false; for (let s = 0; s < 64; s++) if (this.pos.board[s] === (this.me | QUEEN)) q = true;
-      if (!q) { this.over = { st: 'goal', win: false, text: 'Your queen was captured, so checkmate is impossible now. Keep her away from the enemy king unless your own king protects her. Try again.' }; return; }
+      if (!mateForce(this.pos, this.me)) {
+        const lost = this.force || 'piece';
+        this.over = { st: 'goal', win: false, text: lost === 'queen'
+          ? 'Your queen was captured, so checkmate is impossible now. Keep her away from the enemy king unless your own king protects her. Try again.'
+          : `Your ${lost} ${lost === 'rooks' || lost === 'pieces' ? 'are' : 'is'} gone, so checkmate is impossible now. Keep what you are mating with defended, or out of the enemy king's reach. Try again.` };
+        return;
+      }
       if (st) { this.over = { st: 'goal', win: false, text: (RESULT_TEXT[st] || 'The game ended.') + ' Try again.' }; return; }
     }
     if (this.maxMoves && mine && this.myMoveCount() >= this.maxMoves && !(this.goal === 'mate' && st === 'checkmate')) {
@@ -246,7 +272,16 @@ class PlaySession {
         if (mv) this.play(mv, true); else this.changed();
       }, wait));
     };
-    requestAnimationFrame(() => { this.timers.push(setTimeout(go, 20)); });
+    // The frame is only a chance to let "the computer is thinking" paint before
+    // the search starts. It is not a promise: an occluded window, or a machine
+    // that never composites, fires no frame at all -- and reports itself
+    // visible while doing it, so there is nothing to listen for. Waiting only on
+    // a frame leaves the computer thinking for ever and the game dead. Race it
+    // against a timer, which always arrives.
+    let started = false;
+    const begin = () => { if (started) return; started = true; this.timers.push(setTimeout(go, 20)); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(begin);
+    this.timers.push(setTimeout(begin, 120));
   }
   canTakeBack() { return !this.thinking && (this.two ? this.history.length > 0 : this.history.some((h, i) => this.moverOf(i) === this.me)); }
   takeBack() {

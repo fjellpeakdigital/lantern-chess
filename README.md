@@ -9,7 +9,8 @@ Plain HTML, CSS and JavaScript with no build tools or libraries.
 - test/: `node test/perft.js` (move generation), `node test/hash.js` (Zobrist hashing),
   `node test/coach.js`, `node test/lessons.js`, `node test/goals.js`, `node test/levels.js`
   (the opponent levels are in the right order), `node test/think.js` (the app still works
-  where Web Workers are refused), `node test/two-player.js` (two people on one device), `node test/hunt-time.js` (how long a Danger hunt position
+  where Web Workers are refused), `node test/two-player.js` (two people on one device),
+  `node test/scenarios.js` (every practice scenario is solvable and says the truth), `node test/hunt-time.js` (how long a Danger hunt position
   takes to set up), `node test/smoke.js`
 - test/bench.js: `nodes` for search efficiency, `match` and `timed` to play the working
   tree against a past commit. Both play each opening twice with the engines swapped and
@@ -42,6 +43,30 @@ Five levels. They all search properly; the weaker ones then choose a worse move 
 of the time, by a bounded amount, so they make the kind of mistake a beginner can learn
 to punish rather than playing nonsense. A level never slips past a mate it can see, and
 never slips into being mated.
+
+## Practice scenarios
+
+A scenario is a position with a job to do: 18 of them, in three sets -- finishing a
+checkmate, winning a piece, and holding on to what you have. Defence is the one most
+beginners never practise, which is why it gets a set of its own.
+
+Nothing here is new engine work. A scenario is exactly the shape of a lesson step, and
+the lesson engine runs both kinds already: a `move` task is graded by `MOVE_RULES` in
+lessons.js, so a near miss is told what it missed ("Nxc4 loses material: the bishop on
+d5 can capture back") rather than just being wrong; a `play` task hands the position to
+a PlaySession with a goal and plays it out against the computer. The screen is a list
+and a ten-line context object. The chess is all borrowed.
+
+The positions are deliberately sparse, usually four or five pieces. A beginner reading a
+full middlegame spends their attention finding the pieces; with the board nearly empty
+the only thing left to think about is the idea being taught.
+
+`test/scenarios.js` replays every one of them and refuses to let a bad position ship: the
+FEN has to parse and round-trip, the game must not already be over, at least one legal
+move must satisfy the rules, not every legal move may satisfy them, anything claiming to
+be checkmate has to actually be checkmate, and a played-out mate needs both a bare
+defending king and something to mate with. It has already caught two of mine -- a knight
+move that was not a knight move, and a brief that told the reader to move a pinned piece.
 
 ## Two players, one screen
 
