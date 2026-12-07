@@ -9,5 +9,32 @@ Plain HTML, CSS and JavaScript with no build tools or libraries.
 - test/: `node test/perft.js`, `node test/coach.js`, `node test/lessons.js`, `node test/goals.js`, `node test/smoke.js`
 - browser-tests/: Playwright scripts used to click through every screen
 
+## Building
+
+`node build.js` parses the bundled script before writing, and fails without touching dist/ if it
+has a syntax error.
+
+`node build.js --min` additionally minifies, which needs `terser` and `clean-css` resolvable from
+this folder or from the path in `MIN_MODULES`. Without them the command fails. The two builds
+differ in size only (roughly 150 KB minified against 200 KB plain); both are a single file that
+needs nothing else.
+
+## Running it
+
 Deploy: upload dist/index.html and dist/vercel.json ({"framework": null}) as a static site.
-Progress and games are saved in the browser's local storage (keys start with lantern-chess:).
+
+From a USB stick or a local folder: open dist/index.html directly. The page loads no scripts,
+styles or images of its own, so it works with no network and no server.
+
+## Where progress is kept
+
+Progress and games are saved in the browser's local storage (keys start with `lantern-chess:`).
+
+Browsers do not agree on whether that storage works for a page opened straight from a file:
+Chrome usually allows it, Firefox refuses, and the standard leaves it undefined. Some managed
+school Chromebooks block local files entirely. So the app probes storage once at startup; when it
+cannot save, it says so on the home screen instead of quietly losing the player's lessons.
+
+Settings has **Save to a file** and **Load from a file** for carrying progress between computers,
+and as a way to keep it at all where storage is blocked. The file is JSON tagged
+`{"app": "lantern-chess", "version": 1}`; anything else is refused on load.

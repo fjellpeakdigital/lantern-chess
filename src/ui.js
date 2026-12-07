@@ -13,6 +13,7 @@ function nextLesson() { const d = doneSet(); return ALL_LESSONS.find(x => !d[x.l
 let main, headerTitle, backBtn, current = null;
 
 function boot() {
+  store.probe();
   applyTheme();
   const app = document.getElementById('app');
   backBtn = h('a', { class: 'back', href: '#/', 'aria-label': 'Back' }, h('span', { html: '&larr;' }), h('span', { class: 'back-text' }, 'Back'));
@@ -76,6 +77,38 @@ function route() {
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Carrying progress between computers
+//
+// Needed because storage is not guaranteed when the page is opened straight
+// from a USB stick. A file the player saves themselves always works.
+// ---------------------------------------------------------------------------
+function saveProgressFile() {
+  const blob = new Blob([JSON.stringify(progressFile(), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: progressFileName() });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// Calls back with the number of things restored, or -1 if the file was not ours.
+function loadProgressFile(done) {
+  const input = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+  const finish = n => { input.remove(); done(n); };
+  input.onchange = () => {
+    const file = input.files && input.files[0];
+    if (!file) { input.remove(); return; }
+    const reader = new FileReader();
+    reader.onload = () => { let n = -1; try { n = store.importAll(JSON.parse(reader.result)); } catch (e) { n = -1; } finish(n); };
+    reader.onerror = () => finish(-1);
+    reader.readAsText(file);
+  };
+  document.body.append(input);
+  input.click();
+}
+
 function openSettings() {
   const dlg = h('dialog', { class: 'settings', 'aria-label': 'Settings' });
   const row = (label, input) => h('label', { class: 'set-row' }, h('span', null, label), input);
@@ -89,12 +122,26 @@ function openSettings() {
     if (!armed) { armed = true; reset.textContent = 'Tap again to clear everything'; reset.classList.add('danger'); return; }
     store.del('done'); store.del('game'); store.del('best-squares'); store.del('best-hunt'); dlg.close(); route();
   } }, 'Reset progress');
+  const note = h('p', { class: 'muted small' });
+  const saveBtn = h('button', { type: 'button', class: 'btn ghost small', onclick: saveProgressFile }, 'Save to a file');
+  const loadBtn = h('button', { type: 'button', class: 'btn ghost small', onclick: () => loadProgressFile(n => {
+    if (n < 0) { note.textContent = "That file wasn't a Lantern Chess progress file."; note.className = 'small warn-text'; return; }
+    dlg.close();
+    route();
+  }) }, 'Load from a file');
+  if (store.ok) {
+    note.textContent = 'Your progress is saved in this browser. Save it to a file to carry it to another computer.';
+  } else {
+    note.textContent = "This browser won't let the page save anything, so your progress will be lost when you close it. Save it to a file to keep it.";
+    note.className = 'small warn-text';
+  }
   dlg.append(
     h('h2', null, 'Settings'),
     row('Sounds', sound),
     row('Theme', theme),
     h('div', { class: 'set-row' }, h('span', null, 'Lesson progress'), reset),
-    h('p', { class: 'muted small' }, 'Lantern Chess saves your progress in this browser only.'),
+    h('div', { class: 'set-row' }, h('span', null, 'Progress file'), h('span', { class: 'set-pair' }, saveBtn, loadBtn)),
+    note,
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', onclick: () => dlg.close() }, 'Done')));
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
@@ -114,6 +161,9 @@ function screenHome() {
     h('span', { class: 'tile-icon', html: pieceSvg(icon) }),
     h('span', { class: 'tile-body' }, h('strong', null, title), h('span', null, text), sub ? h('span', { class: 'tile-sub' }, sub) : null));
   main.append(
+    store.ok ? null : h('div', { class: 'storage-warn' },
+      h('strong', null, 'Nothing can be saved here.'),
+      ' This browser blocks saving when the page is opened straight from a file. You can still play and do every lesson, but your progress goes away when you close the tab. Open Settings to save it to a file first.'),
     h('section', { class: 'hero' },
       h('div', { class: 'hero-logo', html: LOGO }),
       h('h1', null, 'Learn chess with a coach at your side'),

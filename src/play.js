@@ -3,15 +3,58 @@
 // ---------------------------------------------------------------------------
 
 // Saved in the browser; falls back to memory where storage is blocked.
+//
+// Opening the page straight from a USB stick gives it a file:// address, and
+// browsers do not agree on whether storage works there: Chrome usually allows
+// it, Firefox refuses, and the standard leaves it undefined. So the app probes
+// storage once at startup and tells the player when nothing will be kept,
+// instead of quietly losing their lessons the next time they open it.
+const STORE_PREFIX = 'lantern-chess:';
+const STORE_KEYS = ['settings', 'done', 'game', 'play-prefs', 'best-squares', 'best-hunt'];
 const store = {
   mem: {},
+  ok: null, // null until probed, then true or false
+  // Writes and reads back a throwaway key: the only way to be sure.
+  probe() {
+    if (this.ok !== null) return this.ok;
+    try {
+      const t = STORE_PREFIX + 'probe';
+      localStorage.setItem(t, 'ok');
+      this.ok = localStorage.getItem(t) === 'ok';
+      localStorage.removeItem(t);
+    } catch (e) { this.ok = false; }
+    return this.ok;
+  },
   get(k, d) {
-    try { const v = localStorage.getItem('lantern-chess:' + k); if (v != null) return JSON.parse(v); } catch (e) { /* blocked */ }
+    try { const v = localStorage.getItem(STORE_PREFIX + k); if (v != null) return JSON.parse(v); } catch (e) { /* blocked */ }
     return k in this.mem ? JSON.parse(this.mem[k]) : d;
   },
-  set(k, v) { this.mem[k] = JSON.stringify(v); try { localStorage.setItem('lantern-chess:' + k, this.mem[k]); } catch (e) { /* storage full or blocked */ } },
-  del(k) { delete this.mem[k]; try { localStorage.removeItem('lantern-chess:' + k); } catch (e) { /* ignore */ } },
+  set(k, v) { this.mem[k] = JSON.stringify(v); try { localStorage.setItem(STORE_PREFIX + k, this.mem[k]); } catch (e) { /* storage full or blocked */ } },
+  del(k) { delete this.mem[k]; try { localStorage.removeItem(STORE_PREFIX + k); } catch (e) { /* ignore */ } },
+  // Everything worth carrying to another computer, as a plain object.
+  exportAll() {
+    const out = {};
+    for (const k of STORE_KEYS) { const v = this.get(k, undefined); if (v !== undefined) out[k] = v; }
+    return out;
+  },
+  // Returns the number of keys restored, or -1 if the file was not ours.
+  importAll(file) {
+    if (!file || typeof file !== 'object' || file.app !== 'lantern-chess' || !file.data || typeof file.data !== 'object') return -1;
+    let n = 0;
+    for (const k of STORE_KEYS) if (Object.prototype.hasOwnProperty.call(file.data, k)) { this.set(k, file.data[k]); n++; }
+    return n;
+  },
 };
+
+// The shape written to a progress file. `version` lets a later release migrate.
+const SAVE_VERSION = 1;
+function progressFile() {
+  return { app: 'lantern-chess', version: SAVE_VERSION, saved: new Date().toISOString(), data: store.exportAll() };
+}
+function progressFileName() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `lantern-chess-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.json`;
+}
 const settings = Object.assign({ sound: true, theme: 'auto', names: false, danger: true, safeDots: false, control: false }, store.get('settings', {}));
 function saveSettings() { store.set('settings', settings); applyTheme(); }
 function applyTheme() { document.documentElement.dataset.theme = settings.theme; }

@@ -262,6 +262,12 @@ dialog.settings::backdrop { background: rgba(10,10,20,.5); }
 .set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .set-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
 select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); min-height: 40px; }
+.set-pair { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.warn-text { color: var(--bad); }
+
+/* shown when the browser refuses to save anything (page opened as a local file) */
+.storage-warn { margin: 0 0 16px; padding: 12px 14px; border-radius: 12px; border-left: 4px solid var(--bad); background: var(--bad-bg); color: var(--ink); font-size: .92rem; }
+.storage-warn strong { display: block; margin-bottom: 2px; }
 
 @media (prefers-reduced-motion: reduce) { .lantern.lit, .spinner { animation: none; } * { transition: none !important; } }
 
