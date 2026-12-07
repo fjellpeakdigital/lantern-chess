@@ -1,5 +1,5 @@
 // Bundles src/ into dist/index.html (one self-contained page)
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), vm = require('vm');
 const src = f => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 const JS_FILES = ['engine.js', 'search.js', 'coach.js', 'lessons.js', 'board.js', 'play.js', 'ui.js'];
 const js = JS_FILES.map(f => `// ---- ${f}\n` + src(f).replace(/^'use strict';\s*$/m, '')).join('\n');
@@ -15,6 +15,19 @@ function minify(js, css) {
 }
 let outJs = js, outCss = css;
 if (MIN) { const r = minify("'use strict';\n" + js, css); outJs = r.js; outCss = r.css; }
+
+// The exact script text that goes into the page.
+const scriptText = MIN ? outJs : "'use strict';\n" + js;
+
+// Parse it before writing anything, so a syntax error can never reach dist/.
+try {
+  new vm.Script(scriptText, { filename: 'lantern-bundle.js' });
+} catch (e) {
+  console.error('build failed: the bundled script has a syntax error');
+  console.error('  ' + e.message);
+  process.exit(1);
+}
+
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -32,7 +45,7 @@ ${outCss}
 <div id="app"></div>
 <noscript><p style="padding:20px">Lantern Chess needs JavaScript to run.</p></noscript>
 <script>
-${MIN ? outJs : "'use strict';\n" + js}
+${scriptText}
 </script>
 </body>
 </html>
@@ -40,6 +53,4 @@ ${MIN ? outJs : "'use strict';\n" + js}
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), html);
 fs.writeFileSync(path.join(__dirname, 'dist', 'vercel.json'), JSON.stringify({ framework: null }, null, 2) + '\n');
-// syntax check of the bundled script
-fs.writeFileSync('/tmp/lantern-bundle-check.js', "'use strict';\n" + js);
 console.log('built dist/index.html', (html.length / 1024).toFixed(1) + ' KB');
