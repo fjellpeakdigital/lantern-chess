@@ -367,38 +367,57 @@ class Searcher {
   }
 }
 
-// Opponent levels shown in the game
+// Opponent levels shown in the game.
+//
+// A weak opponent should not be a weak search. A shallow search plays strange
+// moves -- it shuffles a rook in the corner, walks its king out for no reason --
+// and a child learns nothing from punishing nonsense. These levels all search
+// properly, then deliberately choose a worse move some of the time, by a
+// bounded amount. That produces the mistakes a beginner can actually learn to
+// take advantage of: a piece left where it can be captured, a capture missed,
+// a threat ignored. `slip` is how often that happens, `slipMax` is the most it
+// will throw away (in hundredths of a pawn), and `vary` keeps the opening from
+// being the same game every time.
 const LEVELS = [
-  { name: 'Beginner', blurb: 'Grabs pieces and misses a lot. Great for your first games.', depth: 1, q: false, noise: 90, random: 0.15, time: 400 },
-  { name: 'Casual', blurb: 'Sees simple captures, but not two-move tricks.', depth: 1, q: true, noise: 45, random: 0.05, time: 500 },
-  { name: 'Steady', blurb: 'Looks a couple of moves ahead. Punishes loose pieces.', depth: 2, q: true, noise: 20, random: 0, time: 800 },
-  { name: 'Sharp', blurb: 'Looks three moves ahead. A real fight for a beginner.', depth: 3, q: true, noise: 6, random: 0, time: 1500 },
+  { name: 'Beginner', blurb: 'Often leaves pieces where you can take them. Great for your first games.', depth: 2, q: true, time: 300, slip: 0.55, slipMax: 400, vary: 30 },
+  { name: 'Casual', blurb: 'Takes what you leave hanging, but still misses a lot.', depth: 3, q: true, time: 500, slip: 0.3, slipMax: 300, vary: 25 },
+  { name: 'Steady', blurb: 'Punishes loose pieces. Slips only now and then.', depth: 4, q: true, time: 800, slip: 0.12, slipMax: 200, vary: 20 },
+  { name: 'Sharp', blurb: 'Looks several moves ahead. A real fight for a beginner.', depth: 6, q: true, time: 1200, slip: 0.04, slipMax: 120, vary: 15 },
+  { name: 'Toughest', blurb: 'Plays the best move it can find, every time.', depth: 64, q: true, time: 1800, slip: 0, slipMax: 0, vary: 8 },
 ];
 
 function chooseMove(pos, levelIndex, rng = Math.random, keys = null) {
   const L = LEVELS[levelIndex] || LEVELS[1];
   const s = new Searcher({ timeLimit: L.time, quiescence: L.q });
   s.setHistory(keys);
-  let scored = s.analyze(pos, L.depth, Math.max(L.noise, keys ? 60 : 0));
+  // Exact scores are needed a little past the worst slip we might take, or the
+  // pool of "worse but not senseless" moves would be a pile of upper bounds.
+  const margin = Math.max(L.vary || 0, L.slip ? L.slipMax + 100 : 0);
+  let scored = s.analyze(pos, L.depth, margin);
   if (!scored.length) return null;
-  // when ahead, don't wander into a repetition draw
-  if (keys && keys.length && scored[0].score > 100 && scored[0].score < MATE - 100) {
+  if (scored[0].score > MATE - 100) return scored[0].move; // a mate is always taken
+
+  // When clearly ahead, don't wander into a repetition draw.
+  if (keys && keys.length && scored[0].score > 100) {
     const seen = new Set(keys);
     const fresh = scored.filter(r => { const a = pos.clone(); a.make(r.move); return !seen.has(a.key()); });
     if (fresh.length && fresh[0].score > scored[0].score - 60) scored = fresh;
   }
-  if (scored[0].score > MATE - 100) return scored[0].move; // always take a mate
-  if (L.random && rng() < L.random) {
-    const pool = scored.slice(0, Math.min(6, scored.length));
-    return pool[Math.floor(rng() * pool.length)].move;
+
+  const best = scored[0].score;
+  if (L.slip && rng() < L.slip) {
+    // Worse on purpose, but never so bad it hands over the game, and never
+    // into being mated: that ends the lesson instead of teaching it.
+    const pool = scored.filter(r => {
+      const loss = best - r.score;
+      return loss > 30 && loss <= L.slipMax && r.score > -MATE + 1000;
+    });
+    if (pool.length) return pool[Math.floor(rng() * pool.length)].move;
   }
-  let best = null, bestV = -Infinity;
-  for (const r of scored) {
-    if (r.score < scored[0].score - L.noise) break;
-    const v = r.score + rng() * L.noise;
-    if (v > bestV) { bestV = v; best = r.move; }
-  }
-  return best;
+  // Otherwise the best move, picking freely among ones that are just as good
+  // so the same opening doesn't come up every single game.
+  const top = scored.filter(r => best - r.score <= (L.vary || 0));
+  return top[Math.floor(rng() * top.length)].move;
 }
 
 // Engine helpers used by the coach (fixed depth, no randomness)

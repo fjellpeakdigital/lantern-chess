@@ -332,6 +332,28 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 const CASTLE_MASK = new Array(64).fill(15);
 CASTLE_MASK[0] = 15 & ~2; CASTLE_MASK[7] = 15 & ~1; CASTLE_MASK[4] = 15 & ~3;
 CASTLE_MASK[56] = 15 & ~8; CASTLE_MASK[63] = 15 & ~4; CASTLE_MASK[60] = 15 & ~12;
+// ---------------------------------------------------------------------------
+// Zobrist hashing
+//
+// Every position carries a hash that make() and unmake() keep up to date, so
+// the search can look a position up without rebuilding a FEN string for it.
+// JavaScript has no 64-bit integer that is fast to XOR, so the hash is two
+// 32-bit halves kept side by side.
+// ---------------------------------------------------------------------------
+const ZP_LO = new Int32Array(16 * 64), ZP_HI = new Int32Array(16 * 64);
+const ZC_LO = new Int32Array(16), ZC_HI = new Int32Array(16);
+const ZE_LO = new Int32Array(8), ZE_HI = new Int32Array(8);
+let ZS_LO = 0, ZS_HI = 0;
+(function initZobrist() {
+  // A fixed seed, so the same position hashes the same on every machine.
+  let x = 0x9e3779b9 | 0;
+  const rnd = () => { x ^= x << 13; x |= 0; x ^= x >>> 17; x ^= x << 5; x |= 0; return x; };
+  for (let i = 0; i < 16 * 64; i++) { ZP_LO[i] = rnd(); ZP_HI[i] = rnd(); }
+  for (let i = 0; i < 16; i++) { ZC_LO[i] = rnd(); ZC_HI[i] = rnd(); }
+  for (let i = 0; i < 8; i++) { ZE_LO[i] = rnd(); ZE_HI[i] = rnd(); }
+  ZS_LO = rnd(); ZS_HI = rnd();
+})();
+
 
 function mkMove(from, to, piece, captured, promo, flags) {
   return { from, to, piece, captured: captured || 0, promo: promo || 0, flags: flags || 0 };
@@ -389,6 +411,7 @@ class Position {
     this.board = new Int8Array(64);
     this.turn = WHITE; this.castling = 0; this.ep = -1; this.halfmove = 0; this.fullmove = 1;
     this.kings = [-1, -1];
+    this.hlo = 0; this.hhi = 0;
     this.stack = [];
     if (fen) this.load(fen);
   }
@@ -425,7 +448,21 @@ class Position {
     if (b[63] !== (BLACK | ROOK)) this.castling &= ~4;
     if (b[56] !== (BLACK | ROOK)) this.castling &= ~8;
     this.stack = [];
+    this.computeHash();
     return this;
+  }
+
+  // Recomputes the hash from scratch. make()/unmake() keep it current after this.
+  computeHash() {
+    let lo = 0, hi = 0;
+    for (let s = 0; s < 64; s++) {
+      const p = this.board[s];
+      if (p) { const i = p * 64 + s; lo ^= ZP_LO[i]; hi ^= ZP_HI[i]; }
+    }
+    lo ^= ZC_LO[this.castling]; hi ^= ZC_HI[this.castling];
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
+    if (this.turn === BLACK) { lo ^= ZS_LO; hi ^= ZS_HI; }
+    this.hlo = lo | 0; this.hhi = hi | 0;
   }
 
   fen() {
@@ -446,13 +483,15 @@ class Position {
     return `${s} ${this.turn === WHITE ? 'w' : 'b'} ${cs || '-'} ${this.ep >= 0 ? sqName(this.ep) : '-'} ${this.halfmove} ${this.fullmove}`;
   }
 
-  // Key for repetition: placement + side + castling + en passant
-  key() { return this.fen().split(' ').slice(0, 4).join(' '); }
+  // Key for repetition: placement + side + castling + en passant, as one
+  // safe integer built from 53 bits of the Zobrist hash.
+  key() { return (this.hhi & 0x1FFFFF) * 4294967296 + (this.hlo >>> 0); }
 
   clone() {
     const p = new Position();
     p.board.set(this.board); p.turn = this.turn; p.castling = this.castling; p.ep = this.ep;
     p.halfmove = this.halfmove; p.fullmove = this.fullmove; p.kings = this.kings.slice();
+    p.hlo = this.hlo; p.hhi = this.hhi;
     return p;
   }
 
@@ -556,21 +595,37 @@ class Position {
 
   make(m) {
     const b = this.board, us = this.turn, them = us ^ 8;
-    this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove]);
+    this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove, this.hlo, this.hhi]);
+    let lo = this.hlo, hi = this.hhi;
+    const xp = (piece, sq) => { const i = piece * 64 + sq; lo ^= ZP_LO[i]; hi ^= ZP_HI[i]; };
+    xp(m.piece, m.from);
     b[m.from] = 0;
-    if (m.flags & FLAG_EP) b[m.to + (us === WHITE ? -8 : 8)] = 0;
-    b[m.to] = m.promo ? (us | m.promo) : m.piece;
+    if (m.flags & FLAG_EP) {
+      const cap = m.to + (us === WHITE ? -8 : 8);
+      xp(m.captured || (them | PAWN), cap);
+      b[cap] = 0;
+    } else if (m.captured) xp(m.captured, m.to);
+    const landed = m.promo ? (us | m.promo) : m.piece;
+    xp(landed, m.to);
+    b[m.to] = landed;
     if (m.flags & FLAG_CASTLE) {
-      if (m.to > m.from) { b[m.from + 1] = b[m.from + 3]; b[m.from + 3] = 0; }
-      else { b[m.from - 1] = b[m.from - 4]; b[m.from - 4] = 0; }
+      const rook = us | ROOK;
+      if (m.to > m.from) { b[m.from + 1] = b[m.from + 3]; b[m.from + 3] = 0; xp(rook, m.from + 3); xp(rook, m.from + 1); }
+      else { b[m.from - 1] = b[m.from - 4]; b[m.from - 4] = 0; xp(rook, m.from - 4); xp(rook, m.from - 1); }
     }
     if ((m.piece & 7) === KING) this.kings[us >> 3] = m.to;
+    lo ^= ZC_LO[this.castling]; hi ^= ZC_HI[this.castling];
     this.castling &= CASTLE_MASK[m.from] & CASTLE_MASK[m.to];
+    lo ^= ZC_LO[this.castling]; hi ^= ZC_HI[this.castling];
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
     this.ep = -1;
     if (m.flags & FLAG_DOUBLE) {
       const f = m.to & 7, ep = them | PAWN;
       if ((f > 0 && b[m.to - 1] === ep) || (f < 7 && b[m.to + 1] === ep)) this.ep = (m.from + m.to) >> 1;
     }
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
+    lo ^= ZS_LO; hi ^= ZS_HI;
+    this.hlo = lo | 0; this.hhi = hi | 0;
     this.halfmove = ((m.piece & 7) === PAWN || m.captured) ? 0 : this.halfmove + 1;
     if (us === BLACK) this.fullmove++;
     this.turn = them;
@@ -582,6 +637,7 @@ class Position {
     const us = this.turn;
     const st = this.stack.pop();
     this.castling = st[0]; this.ep = st[1]; this.halfmove = st[2]; this.fullmove = st[3];
+    this.hlo = st[4]; this.hhi = st[5];
     b[m.from] = m.piece;
     if (m.flags & FLAG_EP) { b[m.to] = 0; b[m.to + (us === WHITE ? -8 : 8)] = m.captured; }
     else b[m.to] = m.captured;
@@ -592,8 +648,23 @@ class Position {
     if ((m.piece & 7) === KING) this.kings[us >> 3] = m.from;
   }
 
-  makeNull() { this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove]); this.ep = -1; this.turn ^= 8; }
-  unmakeNull() { const st = this.stack.pop(); this.castling = st[0]; this.ep = st[1]; this.halfmove = st[2]; this.fullmove = st[3]; this.turn ^= 8; }
+  makeNull() {
+    this.stack.push([this.castling, this.ep, this.halfmove, this.fullmove, this.hlo, this.hhi]);
+    let lo = this.hlo, hi = this.hhi;
+    if (this.ep >= 0) { lo ^= ZE_LO[this.ep & 7]; hi ^= ZE_HI[this.ep & 7]; }
+    lo ^= ZS_LO; hi ^= ZS_HI;
+    this.hlo = lo | 0; this.hhi = hi | 0;
+    this.ep = -1;
+    this.turn ^= 8;
+  }
+
+  unmakeNull() {
+    const st = this.stack.pop();
+    this.castling = st[0]; this.ep = st[1]; this.halfmove = st[2]; this.fullmove = st[3];
+    this.hlo = st[4]; this.hhi = st[5];
+    this.turn ^= 8;
+  }
+
 
   legalMoves(capturesOnly = false) {
     const out = [], us = this.turn;
@@ -845,22 +916,95 @@ function evaluate(pos) {
 
 const MATE = 100000;
 
+// ---------------------------------------------------------------------------
+// Transposition table
+//
+// The same position is reached by many different move orders, and iterative
+// deepening visits most of them again at every depth. Remembering what a
+// position was worth, and which move was best there, is the single biggest
+// saving available to a search this shape.
+//
+// One flat set of typed arrays, indexed by the low half of the Zobrist hash.
+// Both halves are stored as well, so an entry is only trusted when the whole
+// hash matches and we are not reading a different position that happened to
+// land on the same slot.
+// ---------------------------------------------------------------------------
+const TT_BITS = 18, TT_SIZE = 1 << TT_BITS, TT_MASK = TT_SIZE - 1;
+const TT_LO = new Int32Array(TT_SIZE), TT_HI = new Int32Array(TT_SIZE);
+const TT_SCORE = new Int32Array(TT_SIZE), TT_MOVE = new Int32Array(TT_SIZE);
+const TT_DEPTH = new Int8Array(TT_SIZE), TT_FLAG = new Int8Array(TT_SIZE), TT_GEN = new Uint8Array(TT_SIZE);
+const TT_EMPTY = 0, TT_EXACT = 1, TT_LOWER = 2, TT_UPPER = 3;
+let ttGeneration = 0;
+const KILLER_PLIES = 128;
+function ttClear() {
+  TT_FLAG.fill(0); TT_MOVE.fill(0); TT_DEPTH.fill(0); TT_GEN.fill(0);
+  ttGeneration = 0;
+}
+// Mate scores count from the root, so they have to be shifted by the ply they
+// were found at before being stored, and shifted back when read.
+const ttToStore = (sc, ply) => (sc > MATE - 1000 ? sc + ply : sc < -MATE + 1000 ? sc - ply : sc);
+const ttFromStore = (sc, ply) => (sc > MATE - 1000 ? sc - ply : sc < -MATE + 1000 ? sc + ply : sc);
+
+
 class Searcher {
   constructor(opts = {}) {
     this.timeLimit = opts.timeLimit || 1000;
     this.useQ = opts.quiescence !== false;
     this.nodes = 0; this.stop = false; this.deadline = 0;
+    this.seen = new Set(); this.path = [];
+    this.killers = new Int32Array(KILLER_PLIES * 2);
+    this.history = new Int32Array(16 * 64);
   }
-  orderMoves(moves, first) {
+  // Move order decides how much of the tree alpha-beta can skip. Captures sort
+  // themselves by what they win, but quiet moves have no such handle, so two
+  // cheap memories stand in: the "killers" are quiet moves that just caused a
+  // cutoff at this same ply elsewhere in the tree, and the history table counts
+  // which piece-to-square moves have been causing cutoffs anywhere.
+  orderMoves(moves, first, ply) {
+    const kp = ply === undefined ? -1 : ply * 2;
+    const k1 = kp >= 0 ? this.killers[kp] : 0, k2 = kp >= 0 ? this.killers[kp + 1] : 0;
     for (const m of moves) {
       let s = 0;
       if (m.captured) s += 10 * VALUE[m.captured & 7] - VALUE[m.piece & 7] / 10 + 10000;
       if (m.promo) s += VALUE[m.promo] + 9000;
       if (first && m.from === first.from && m.to === first.to && m.promo === first.promo) s += 1e6;
+      else if (!m.captured && !m.promo) {
+        const packed = m.from | (m.to << 6);
+        if (packed === k1) s += 8000;
+        else if (packed === k2) s += 7000;
+        else { const h = this.history[(m.piece & 15) * 64 + m.to]; s += h > 6000 ? 6000 : h; }
+      }
       m._o = s;
     }
     moves.sort((a, b) => b._o - a._o);
     return moves;
+  }
+
+  // Called when a quiet move causes a cutoff: both memories learn from it.
+  remember(m, depth, ply) {
+    if (m.captured || m.promo) return;
+    if (ply < KILLER_PLIES) {
+      const k = ply * 2, packed = m.from | (m.to << 6);
+      if (this.killers[k] !== packed) { this.killers[k + 1] = this.killers[k]; this.killers[k] = packed; }
+    }
+    const i = (m.piece & 15) * 64 + m.to;
+    this.history[i] += depth * depth;
+    if (this.history[i] > 1 << 20) for (let j = 0; j < this.history.length; j++) this.history[j] >>= 1;
+  }
+
+  // The game so far, so the search can see a repetition coming instead of only
+  // noticing one at the root. A position reachable twice is treated as a draw:
+  // the third occurrence is what the rules require, but a side that can repeat
+  // once can almost always repeat again, and assuming so keeps the engine from
+  // shuffling when it is winning.
+  setHistory(keys) {
+    this.seen = new Set(keys || []);
+    this.path = [];
+  }
+  repeats(key) {
+    if (this.seen.has(key)) return true;
+    for (let i = this.path.length - 1; i >= 0; i--) if (this.path[i] === key) return true;
+    return false;
   }
   tick() {
     if ((++this.nodes & 1023) === 0 && Date.now() > this.deadline) this.stop = true;
@@ -897,23 +1041,65 @@ class Searcher {
   }
   search(pos, depth, alpha, beta, ply) {
     this.tick();
+    if (ply > 0 && (pos.halfmove >= 100 || this.repeats(pos.key()))) return 0;
+
+    // What the table already knows about this position.
+    const slot = pos.hlo & TT_MASK;
+    let ttMove = null;
+    if (TT_FLAG[slot] !== TT_EMPTY && TT_LO[slot] === pos.hlo && TT_HI[slot] === pos.hhi) {
+      if (TT_DEPTH[slot] >= depth && depth > 0) {
+        const sc = ttFromStore(TT_SCORE[slot], ply), f = TT_FLAG[slot];
+        if (f === TT_EXACT) return sc;
+        if (f === TT_LOWER) { if (sc >= beta) return sc; }
+        else if (sc <= alpha) return sc;
+      }
+      const packed = TT_MOVE[slot];
+      if (packed) ttMove = { from: packed & 63, to: (packed >> 6) & 63, promo: (packed >> 12) & 7 };
+    }
+
     if (depth <= 0) return this.qsearch(pos, alpha, beta, ply, 0);
-    if (pos.halfmove >= 100) return 0;
     const ms = pos.legalMoves();
     if (!ms.length) return pos.inCheck() ? -MATE + ply : 0;
     const ext = pos.inCheck() && ply < 8 ? 1 : 0;
-    this.orderMoves(ms);
-    let best = -Infinity;
+    this.orderMoves(ms, ttMove, ply);
+    const alphaOrig = alpha;
+    let best = -Infinity, bestMove = null, firstMove = true;
+    this.path.push(pos.key());
     for (const m of ms) {
-      pos.make(m); const sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1); pos.unmake(m);
-      if (sc > best) best = sc;
+      pos.make(m);
+      let sc;
+      if (firstMove || !Number.isFinite(alpha)) {
+        sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1);
+      } else {
+        // Every move after the first is only expected to fail low, so ask the
+        // cheap question first: is it better than alpha at all? Only a move
+        // that answers yes is worth a full-window search.
+        sc = -this.search(pos, depth - 1 + ext, -alpha - 1, -alpha, ply + 1);
+        if (sc > alpha && sc < beta) sc = -this.search(pos, depth - 1 + ext, -beta, -alpha, ply + 1);
+      }
+      pos.unmake(m);
+      firstMove = false;
+      if (sc > best) { best = sc; bestMove = m; }
       if (sc > alpha) alpha = sc;
-      if (alpha >= beta) break;
+      if (alpha >= beta) { this.remember(m, depth, ply); break; }
+    }
+    this.path.pop();
+
+    // Depth-preferred, but an entry left over from an earlier search always gives way.
+    if (TT_FLAG[slot] === TT_EMPTY || TT_GEN[slot] !== ttGeneration || TT_DEPTH[slot] <= depth) {
+      TT_LO[slot] = pos.hlo; TT_HI[slot] = pos.hhi;
+      TT_SCORE[slot] = ttToStore(best, ply);
+      TT_DEPTH[slot] = depth > 127 ? 127 : depth;
+      TT_FLAG[slot] = best <= alphaOrig ? TT_UPPER : best >= beta ? TT_LOWER : TT_EXACT;
+      TT_GEN[slot] = ttGeneration;
+      TT_MOVE[slot] = bestMove ? (bestMove.from | (bestMove.to << 6) | ((bestMove.promo || 0) << 12)) : 0;
     }
     return best;
   }
+
   // Score every root move. Moves more than `margin` below the best get an upper bound only.
   rootScores(pos, depth, margin = 0, first = null) {
+    this.path.length = 0;
     const ms = this.orderMoves(pos.legalMoves(), first);
     const out = [];
     let best = -Infinity;
@@ -932,6 +1118,7 @@ class Searcher {
   // Iterative deepening; returns scored root moves from the deepest finished depth.
   analyze(pos, maxDepth, margin = 0) {
     this.deadline = Date.now() + this.timeLimit; this.stop = false; this.nodes = 0;
+    ttGeneration = (ttGeneration + 1) & 255;
     let result = null;
     for (let d = 1; d <= maxDepth; d++) {
       try {
@@ -952,37 +1139,57 @@ class Searcher {
   }
 }
 
-// Opponent levels shown in the game
+// Opponent levels shown in the game.
+//
+// A weak opponent should not be a weak search. A shallow search plays strange
+// moves -- it shuffles a rook in the corner, walks its king out for no reason --
+// and a child learns nothing from punishing nonsense. These levels all search
+// properly, then deliberately choose a worse move some of the time, by a
+// bounded amount. That produces the mistakes a beginner can actually learn to
+// take advantage of: a piece left where it can be captured, a capture missed,
+// a threat ignored. `slip` is how often that happens, `slipMax` is the most it
+// will throw away (in hundredths of a pawn), and `vary` keeps the opening from
+// being the same game every time.
 const LEVELS = [
-  { name: 'Beginner', blurb: 'Grabs pieces and misses a lot. Great for your first games.', depth: 1, q: false, noise: 90, random: 0.15, time: 400 },
-  { name: 'Casual', blurb: 'Sees simple captures, but not two-move tricks.', depth: 1, q: true, noise: 45, random: 0.05, time: 500 },
-  { name: 'Steady', blurb: 'Looks a couple of moves ahead. Punishes loose pieces.', depth: 2, q: true, noise: 20, random: 0, time: 800 },
-  { name: 'Sharp', blurb: 'Looks three moves ahead. A real fight for a beginner.', depth: 3, q: true, noise: 6, random: 0, time: 1500 },
+  { name: 'Beginner', blurb: 'Often leaves pieces where you can take them. Great for your first games.', depth: 2, q: true, time: 300, slip: 0.55, slipMax: 400, vary: 30 },
+  { name: 'Casual', blurb: 'Takes what you leave hanging, but still misses a lot.', depth: 3, q: true, time: 500, slip: 0.3, slipMax: 300, vary: 25 },
+  { name: 'Steady', blurb: 'Punishes loose pieces. Slips only now and then.', depth: 4, q: true, time: 800, slip: 0.12, slipMax: 200, vary: 20 },
+  { name: 'Sharp', blurb: 'Looks several moves ahead. A real fight for a beginner.', depth: 6, q: true, time: 1200, slip: 0.04, slipMax: 120, vary: 15 },
+  { name: 'Toughest', blurb: 'Plays the best move it can find, every time.', depth: 64, q: true, time: 1800, slip: 0, slipMax: 0, vary: 8 },
 ];
 
 function chooseMove(pos, levelIndex, rng = Math.random, keys = null) {
   const L = LEVELS[levelIndex] || LEVELS[1];
   const s = new Searcher({ timeLimit: L.time, quiescence: L.q });
-  let scored = s.analyze(pos, L.depth, Math.max(L.noise, keys ? 60 : 0));
+  s.setHistory(keys);
+  // Exact scores are needed a little past the worst slip we might take, or the
+  // pool of "worse but not senseless" moves would be a pile of upper bounds.
+  const margin = Math.max(L.vary || 0, L.slip ? L.slipMax + 100 : 0);
+  let scored = s.analyze(pos, L.depth, margin);
   if (!scored.length) return null;
-  // when ahead, don't wander into a repetition draw
-  if (keys && keys.length && scored[0].score > 100 && scored[0].score < MATE - 100) {
+  if (scored[0].score > MATE - 100) return scored[0].move; // a mate is always taken
+
+  // When clearly ahead, don't wander into a repetition draw.
+  if (keys && keys.length && scored[0].score > 100) {
     const seen = new Set(keys);
     const fresh = scored.filter(r => { const a = pos.clone(); a.make(r.move); return !seen.has(a.key()); });
     if (fresh.length && fresh[0].score > scored[0].score - 60) scored = fresh;
   }
-  if (scored[0].score > MATE - 100) return scored[0].move; // always take a mate
-  if (L.random && rng() < L.random) {
-    const pool = scored.slice(0, Math.min(6, scored.length));
-    return pool[Math.floor(rng() * pool.length)].move;
+
+  const best = scored[0].score;
+  if (L.slip && rng() < L.slip) {
+    // Worse on purpose, but never so bad it hands over the game, and never
+    // into being mated: that ends the lesson instead of teaching it.
+    const pool = scored.filter(r => {
+      const loss = best - r.score;
+      return loss > 30 && loss <= L.slipMax && r.score > -MATE + 1000;
+    });
+    if (pool.length) return pool[Math.floor(rng() * pool.length)].move;
   }
-  let best = null, bestV = -Infinity;
-  for (const r of scored) {
-    if (r.score < scored[0].score - L.noise) break;
-    const v = r.score + rng() * L.noise;
-    if (v > bestV) { bestV = v; best = r.move; }
-  }
-  return best;
+  // Otherwise the best move, picking freely among ones that are just as good
+  // so the same opening doesn't come up every single game.
+  const top = scored.filter(r => best - r.score <= (L.vary || 0));
+  return top[Math.floor(rng() * top.length)].move;
 }
 
 // Engine helpers used by the coach (fixed depth, no randomness)
@@ -1441,6 +1648,9 @@ function getHint(pos, me, keys) {
   const mates = matesInOne(pos);
   if (mates.length) return explainMove(pos, mates[0].move, me);
   const s = new Searcher({ timeLimit: 1200, quiescence: true });
+  // Give the search the game so far, so it scores a line that repeats as the
+  // draw it is instead of us having to filter one out afterwards.
+  s.setHistory(keys);
   const scored = s.analyze(pos, 3, 150);
   if (!scored.length) return null;
   let pick = scored[0];
