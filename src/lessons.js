@@ -53,7 +53,7 @@ const MOVE_RULES = {
     const tr = threatsTo(c.after, c.me, 100);
     if (!tr.length) return null;
     const t = tr[0];
-    return { msg: `After ${c.san}, your ${pName(t.piece)} on ${sqName(t.sq)} can still be taken by ${thePiece(c.after, t.lva)}.`, arrows: [[t.lva, t.sq, 'r']] };
+    return { msg: `After ${c.san}, your ${pName(t.piece)} on ${sqName(t.sq)} can still be taken by ${thePiece(c.after, t.by)}.`, arrows: [[t.by, t.sq, 'r']] };
   },
   stopsMate(c) {
     const m = matesInOne(c.after);

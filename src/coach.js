@@ -48,35 +48,122 @@ function seeSwap(board, sq, side, firstFrom = -1) {
   return gain[0];
 }
 
-// Squares the other side can legally capture on (used to filter pinned attackers).
-function legalCaptureTargets(pos, attackerColor) {
-  if (pos.turn === attackerColor) return new Set(pos.legalMoves(true).filter(m => m.captured).map(m => m.to));
-  if (pos.inCheck(pos.turn)) return null;
-  pos.makeNull();
-  const s = new Set(pos.legalMoves(true).filter(m => m.captured).map(m => m.to));
-  pos.unmakeNull();
-  return s;
+// The square a capture empties. Normally where the capturer lands; an en
+// passant capture takes a pawn that is standing somewhere else.
+function victimSquare(m) {
+  if (!(m.flags & FLAG_EP)) return m.to;
+  return m.to + ((m.piece & 8) === WHITE ? -8 : 8);
 }
 
-// Pieces of `color` that the other side can win material from by capturing.
-function threatsTo(pos, color, minGain = 1) {
+// Most material the side to move can win by capturing on `sq`, with best play
+// from both sides. Unlike a static exchange this plays the captures out with
+// real legal moves, so a pinned defender cannot recapture, a capture that comes
+// with check wins the piece outright, and so on.
+function exchangeOn(pos, sq, depth = 0) {
+  if (depth > 10) return 0;
+  let best = 0; // whoever is to move can always stop here
+  for (const m of pos.legalMoves(true)) {
+    if (m.to !== sq || !m.captured) continue;
+    let g = VALUE[m.captured & 7];
+    if (m.promo) g += VALUE[m.promo & 7] - VALUE[PAWN];
+    pos.make(m);
+    const v = g - exchangeOn(pos, sq, depth + 1);
+    pos.unmake(m);
+    if (v > best) best = v;
+  }
+  return best;
+}
+
+// Fallback for the one position we cannot play out: it is our move and we are
+// in check, so the opponent cannot be handed the move to see what they'd take.
+// Static exchange only -- blind to pins, but the check is the real news anyway.
+function staticThreatsTo(pos, color, minGain) {
   const b = pos.board, them = color ^ 8, out = [];
-  const legalTo = legalCaptureTargets(pos, them);
   for (let s = 0; s < 64; s++) {
     const p = b[s];
     if (!p || (p & 8) !== color || (p & 7) === KING) continue;
     const atk = attackersOn(b, s, them);
     if (!atk.length) continue;
-    if (legalTo && !legalTo.has(s)) continue;
     const gain = seeSwap(b, s, them);
-    if (gain >= minGain) {
-      const defenders = attackersOn(b, s, color);
-      const lva = lvaSquare(b, s, them);
-      out.push({ sq: s, piece: p, gain, attackers: atk, defenders, lva });
-    }
+    if (gain >= minGain) out.push({ sq: s, piece: p, gain, attackers: atk, defenders: attackersOn(b, s, color), by: lvaSquare(b, s, them) });
   }
   out.sort((a, b) => b.gain - a.gain);
   return out;
+}
+
+// Pieces of `color` that the other side can win material from by capturing.
+function threatsTo(pos, color, minGain = 1) {
+  const b = pos.board, them = color ^ 8;
+  let nulled = false;
+  if (pos.turn !== them) {
+    if (pos.inCheck(pos.turn)) return staticThreatsTo(pos, color, minGain);
+    pos.makeNull(); nulled = true;
+  }
+  // Every capture they have, grouped by the piece of ours it takes, keeping the
+  // one that wins most. Playing it out is what makes pins and checks count.
+  const found = new Map();
+  for (const m of pos.legalMoves(true)) {
+    if (!m.captured) continue;
+    const sq = victimSquare(m);
+    const p = b[sq];
+    if (!p || (p & 8) !== color || (p & 7) === KING) continue;
+    let g = VALUE[m.captured & 7];
+    if (m.promo) g += VALUE[m.promo & 7] - VALUE[PAWN];
+    pos.make(m);
+    const gain = g - exchangeOn(pos, m.to);
+    const defenders = gain >= minGain ? pos.legalMoves(true).filter(x => x.to === m.to && x.captured).map(x => x.from) : null;
+    pos.unmake(m);
+    const cur = found.get(sq);
+    if (!cur) { found.set(sq, { gain, by: m.from, defenders, attackers: [m.from] }); continue; }
+    if (!cur.attackers.includes(m.from)) cur.attackers.push(m.from);
+    // Best capture wins; on a tie the cheapest attacker is the one they'd use.
+    if (gain > cur.gain || (gain === cur.gain && VALUE[m.piece & 7] < VALUE[b[cur.by] & 7]))
+      { cur.gain = gain; cur.by = m.from; cur.defenders = defenders; }
+  }
+  if (nulled) pos.unmakeNull();
+  const out = [];
+  for (const [sq, r] of found) {
+    if (r.gain < minGain) continue;
+    out.push({ sq, piece: b[sq], gain: r.gain, attackers: r.attackers, defenders: r.defenders || [], by: r.by });
+  }
+  out.sort((a, c) => c.gain - a.gain);
+  return out;
+}
+
+// Danger that is one move away: the fork they are about to set up, the piece
+// they are about to line up on. Pieces already in trouble are left out, because
+// "Show danger" has those, and a move that simply hangs the piece it moves is
+// not a threat -- the answer is to take it.
+function comingThreats(pos, color, minGain = 100) {
+  const them = color ^ 8;
+  if (pos.turn !== color || pos.inCheck(color)) return [];
+  const already = new Set(threatsTo(pos, color, minGain).map(t => t.sq));
+  const out = [];
+  pos.makeNull();
+  const theirs = pos.legalMoves();
+  for (const m of theirs) {
+    pos.make(m);
+    const hit = threatsTo(pos, color, minGain).filter(t => !already.has(t.sq));
+    let keep = null;
+    if (hit.length) {
+      const worst = hit.reduce((a, t) => Math.max(a, t.gain), 0);
+      const back = threatsTo(pos, them, 1).find(t => t.sq === m.to);
+      if (!back || back.gain < worst) keep = { squares: hit.map(t => t.sq), gain: worst };
+    }
+    pos.unmake(m);
+    // san() needs the position the move is played from, so it waits for the unmake
+    if (keep) out.push(Object.assign({ move: m, san: pos.san(m, theirs) }, keep));
+  }
+  pos.unmakeNull();
+  // Two pieces at once first -- that's the one you may not be able to answer.
+  out.sort((a, b) => (b.squares.length - a.squares.length) || (b.gain - a.gain));
+  const seen = new Set(), keep = [];
+  for (const c of out) {
+    const k = c.squares.slice().sort((x, y) => x - y).join(',');
+    if (seen.has(k)) continue; // several moves often threaten the same thing
+    seen.add(k); keep.push(c);
+  }
+  return keep;
 }
 
 // Moves that checkmate right now (for the side to move)
@@ -273,7 +360,7 @@ function planTip(pos, me) {
 // ---------------------------------------------------------------------------
 // What the coach says when it's your turn
 // ---------------------------------------------------------------------------
-function coachReport(pos, me, last, prevPos) {
+function coachReport(pos, me, last, prevPos, opts = {}) {
   const notes = [];
   const opp = me ^ 8, Opp = colorName(opp);
   const b = pos.board;
@@ -281,6 +368,7 @@ function coachReport(pos, me, last, prevPos) {
     notes.push({ kind: 'info', text: `${Opp} played ${last.san}: ${moveWords(prevPos || pos, last.move)}.` });
   }
   const kSq = pos.kings[me >> 3];
+  let mt = [];
   if (pos.inCheck(me)) {
     const ch = pos.checkers(me);
     notes.push({
@@ -289,7 +377,7 @@ function coachReport(pos, me, last, prevPos) {
       arrows: ch.map(s => [s, kSq, 'r']), squares: [kSq]
     });
   } else {
-    const mt = mateThreats(pos);
+    mt = mateThreats(pos);
     if (mt.length) {
       notes.push({
         kind: 'danger', title: 'Checkmate threat',
@@ -302,7 +390,7 @@ function coachReport(pos, me, last, prevPos) {
   const before = prevPos ? threatsTo(prevPos, me) : [];
   for (const t of threats.slice(0, 2)) {
     const isNew = !before.some(x => x.sq === t.sq);
-    const atk = t.lva;
+    const atk = t.by;
     const atkV = VALUE[b[atk] & 7], myV = VALUE[t.piece & 7];
     let text;
     if (!t.defenders.length) text = `${cap(descPiece(pos, t.sq, me))} is attacked by ${thePiece(pos, atk)} and nothing protects it.`;
@@ -328,8 +416,33 @@ function coachReport(pos, me, last, prevPos) {
       text: p.absolute
         ? `Your ${pName(b[p.pinned])} on ${sqName(p.pinned)} is pinned. It can't move, because that would open your king to ${thePiece(pos, p.pinner)}.`
         : `Your ${pName(b[p.pinned])} on ${sqName(p.pinned)} is pinned. If it moves, ${thePiece(pos, p.pinner)} can take your ${pName(b[p.behind])} on ${sqName(p.behind)}.`,
-      arrows: [[p.pinner, p.behind, 'r']], squares: [p.pinned]
+      // Arrow stops at the pinned piece. Drawing it on to what stands behind
+      // reads, on the board, as an attack on that piece through the pinned one.
+      arrows: [[p.pinner, p.pinned, 'r']], squares: p.absolute ? [p.pinned] : [p.pinned, p.behind]
     });
+  }
+  // Only when the player asked for it: one move ahead is a lot to hold in your
+  // head, and the board has to be showing the same thing or it reads as a riddle.
+  if (opts.coming && !mt.length) {
+    const soon = comingThreats(pos, me)[0];
+    if (soon) {
+      const list = joinWords(soon.squares.map(s => `your ${pName(b[s])} on ${sqName(s)}`));
+      const check = soon.san.endsWith('+'); // check and a hit at once is a fork too
+      let text;
+      if (soon.squares.length > 1)
+        text = `${Opp} can play ${soon.san}, and that would attack ${list} at the same time. You may not be able to save both. You move first: stop it, or get one of them out of the way.`;
+      else if (check)
+        text = `${Opp} can play ${soon.san}. That's check and it attacks ${list} at the same time, so you'd have to answer the check first and the ${pName(b[soon.squares[0]])} would fall. Deal with it now.`;
+      else
+        text = `${Opp} can play ${soon.san}, and then ${list} is in trouble. Nothing is attacking it yet, so you have one move in hand to do something about it.`;
+      notes.push({
+        kind: 'coming',
+        title: soon.squares.length > 1 || check ? 'A fork is coming' : 'Danger next move',
+        text,
+        squares: soon.squares,
+        arrows: [[soon.move.from, soon.move.to, 'y']]
+      });
+    }
   }
   if (pos.turn === me) {
     const mates = matesInOne(pos);
@@ -348,7 +461,7 @@ function coachReport(pos, me, last, prevPos) {
       }
     }
   }
-  if (!notes.some(n => n.kind === 'danger' || n.kind === 'chance')) notes.push(planTip(pos, me));
+  if (!notes.some(n => n.kind === 'danger' || n.kind === 'chance' || n.kind === 'coming')) notes.push(planTip(pos, me));
   return notes;
 }
 
@@ -504,7 +617,7 @@ function describeReply(after, r, me) {
   if (after2.inCheck() && after2.legalMoves().length === 0)
     return { text: `${Opp} could checkmate you with ${san}.`, arrow: [r.from, r.to] };
   if (r.captured) {
-    const g = seeSwap(after.board, r.to, opp, r.from);
+    const g = VALUE[r.captured & 7] - exchangeOn(after2, r.to);
     if (g > 0)
       return { text: `${Opp} could take ${descPiece(after, r.to, me)} with the ${pName(r.piece)} (${san}), and you can't win enough back.`, arrow: [r.from, r.to] };
   }
@@ -552,8 +665,7 @@ function checkMove(pos, m, me) {
   if (!reply) return null;
   const d = describeReply(after, reply.move, me);
   let lead = `If you play ${san}: `;
-  const opp = me ^ 8;
-  if (after.board[m.to] && seeSwap(after.board, m.to, opp) > 0 && !(reply.move.to === m.to && reply.move.captured)) {
+  if (after.board[m.to] && exchangeOn(after, m.to) > 0 && !(reply.move.to === m.to && reply.move.captured)) {
     lead = `After ${san}, your ${pName(m.promo ? (me | m.promo) : m.piece)} on ${sqName(m.to)} can be captured. Also: `;
   }
   return { kind: 'blunder', title: 'Hold on!', text: lead + d.text, arrows: [[d.arrow[0], d.arrow[1], 'r']], drop, reply: reply.move };
@@ -561,15 +673,17 @@ function checkMove(pos, m, me) {
 
 // Tags each move of the selected piece as safe or not (for colored move dots).
 function classifyMoves(pos, moves, me) {
-  const opp = me ^ 8;
   const before = new Set(threatsTo(pos, me, 200).map(t => t.sq));
   return moves.map(m => {
     const after = pos.clone(); after.make(m);
     if (after.legalMoves().length === 0) return { move: m, unsafe: false };
     if (matesInOne(after).length) return { move: m, unsafe: true, why: 'allows checkmate' };
-    if (after.board[m.to] && seeSwap(after.board, m.to, opp) >= 100) return { move: m, unsafe: true, why: 'can be captured there' };
-    const tr = threatsTo(after, me, 200).filter(t => t.sq !== m.to && !before.has(t.sq));
-    if (tr.length) return { move: m, unsafe: true, why: `leaves your ${pName(tr[0].piece)} on ${sqName(tr[0].sq)} in danger` };
+    // One pass covers both "this square isn't safe" (en passant included) and
+    // "something else is left hanging".
+    const tr = threatsTo(after, me, 100);
+    if (tr.some(t => t.sq === m.to)) return { move: m, unsafe: true, why: 'can be captured there' };
+    const left = tr.filter(t => t.gain >= 200 && !before.has(t.sq));
+    if (left.length) return { move: m, unsafe: true, why: `leaves your ${pName(left[0].piece)} on ${sqName(left[0].sq)} in danger` };
     return { move: m, unsafe: false };
   });
 }

@@ -10,6 +10,28 @@ t('SEE free pawn +100', E.seeSwap(p.board, E.sqFrom('e5'), E.WHITE) === 100);
 p = P('r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5');
 console.log(' threats to white:', E.threatsTo(p, E.WHITE).map(x=>E.sqName(x.sq)));
 t('hanging Ne5 found', E.threatsTo(p, E.WHITE).map(x=>E.sqName(x.sq)).join()==='e5');
+// threats that take a move to set up
+p = P('r1bqkbnr/pppp1ppp/2n5/1N2p3/4P3/8/PPPP1PPP/R1BQKBNR b KQkq - 0 1');
+let ct = E.comingThreats(p, E.BLACK);
+t('Nc7 fork seen a move early', ct.length === 1 && E.sqName(ct[0].move.to) === 'c7' && ct[0].squares.map(E.sqName).join() === 'a8');
+t('start position has nothing coming', E.comingThreats(P(E.START_FEN), E.WHITE).length === 0);
+// Na5 and Nd4 both attack the loose b3 pawn, but a5 drops the knight to bxa5
+p = P('6k1/8/2n5/8/1P6/1P6/8/6K1 w - - 0 1');
+ct = E.comingThreats(p, E.WHITE).map(c => E.sqName(c.move.to));
+t('Nd4 hits the loose pawn', ct.includes('d4'));
+t('Na5 hangs the knight, so it is not a threat', !ct.includes('a5'));
+// something already hanging is "Show danger", not "Coming danger"
+p = P('r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5');
+t('already-hanging piece is not listed as coming', !E.comingThreats(p, E.WHITE).some(c => c.squares.includes(E.sqFrom('e5'))));
+// the coach note for it, which only appears when the player asked for it
+p = P('r1bqkbnr/pppp1ppp/2n5/1N2p3/4P3/8/PPPP1PPP/R1BQKBNR b KQkq - 0 1');
+t('no coming note unless asked for', !E.coachReport(p, E.BLACK, null, null).some(n => n.kind === 'coming'));
+let cn = E.coachReport(p, E.BLACK, null, null, { coming: true }).find(n => n.kind === 'coming');
+t('coming note names the move and what it hits', !!cn && cn.text.includes('Nxc7+') && cn.text.includes('rook on a8'));
+t('coming note points an amber arrow at the move', !!cn && cn.arrows[0][2] === 'y' && E.sqName(cn.arrows[0][1]) === 'c7');
+// a checkmate threat outranks it
+p = P('4r1k1/5ppp/8/8/8/8/R4PPP/6K1 w - - 0 1');
+t('checkmate threat leaves the coming note out', !E.coachReport(p, E.WHITE, null, null, { coming: true }).some(n => n.kind === 'coming'));
 // mate threats
 p = P('4r1k1/5ppp/8/8/8/8/R4PPP/6K1 w - - 0 1');
 t('back rank threat Re1#', E.mateThreats(p).map(x=>x.san).join()==='Re1#');

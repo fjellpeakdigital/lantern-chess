@@ -1047,6 +1047,7 @@ function screenGame(two) {
   }
   toggles.append(
     toggle('danger', 'Show danger'),
+    toggle('coming', 'Coming danger'),
     toggle('safeDots', 'Safe-move colors'),
     toggle('control', 'Control map'),
     toggle('names', 'Square names'));
@@ -1102,6 +1103,9 @@ function screenGame(two) {
       key('', 'background: rgba(58,118,216,.55)', 'You control'),
       key('', 'background: rgba(232,128,40,.6)', 'Computer controls'),
       key('', 'background: rgba(110,110,125,.55)', 'Both')));
+    if (settings.coming) legendBox.append(h('div', { class: 'legend', 'aria-label': 'Coming danger key' },
+      key('', 'background: rgba(230,160,40,.88)', 'A move they could play next'),
+      key('', 'background: rgba(230,160,40,.35); border: 2px solid #d69a28', 'What it would attack')));
     if (settings.safeDots) legendBox.append(h('div', { class: 'legend', 'aria-label': 'Safe-move colors key' },
       key('dot-i', 'background: rgba(38,150,80,.85)', 'Safe square'),
       key('dot-i', 'background: rgba(214,45,35,.85)', 'You could lose the piece there')));
@@ -1458,9 +1462,9 @@ function screenHunt() {
   };
   const explain = () => {
     const t = cur.answer[0], pos = cur.pos;
-    extra = { arrows: cur.answer.map(a => [a.lva, a.sq, cur.kind === 'win' ? 'g' : 'r']) };
-    if (cur.kind === 'win') return `${cap(descPiece(pos, t.sq, WHITE))} is attacked by ${thePiece(pos, t.lva)}${t.defenders.length ? ', and taking it wins more than you give back' : ' and nothing protects it'}.`;
-    return `${cap(descPiece(pos, t.sq, WHITE))} is attacked by ${thePiece(pos, t.lva)}${t.defenders.length ? ', and protecting it isn\'t enough' : ' and nothing protects it'}. In a game, you'd move it first.`;
+    extra = { arrows: cur.answer.map(a => [a.by, a.sq, cur.kind === 'win' ? 'g' : 'r']) };
+    if (cur.kind === 'win') return `${cap(descPiece(pos, t.sq, WHITE))} is attacked by ${thePiece(pos, t.by)}${t.defenders.length ? ', and taking it wins more than you give back' : ' and nothing protects it'}.`;
+    return `${cap(descPiece(pos, t.sq, WHITE))} is attacked by ${thePiece(pos, t.by)}${t.defenders.length ? ', and protecting it isn\'t enough' : ' and nothing protects it'}. In a game, you'd move it first.`;
   };
   board.handlers = {
     tap(sq) {

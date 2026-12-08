@@ -55,7 +55,7 @@ function progressFileName() {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   return `lantern-chess-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.json`;
 }
-const settings = Object.assign({ sound: true, theme: 'auto', names: false, danger: true, safeDots: false, control: false }, store.get('settings', {}));
+const settings = Object.assign({ sound: true, theme: 'auto', names: false, danger: true, coming: false, safeDots: false, control: false }, store.get('settings', {}));
 function saveSettings() { store.set('settings', settings); applyTheme(); }
 function applyTheme() { document.documentElement.dataset.theme = settings.theme; }
 
@@ -181,7 +181,7 @@ class PlaySession {
       prev = this.viewPosition(n - 2);
       last = { san: hh.san, move: hh.move };
     }
-    try { this.notes = coachReport(this.pos, this.me, last, prev); } catch (e) { this.notes = []; }
+    try { this.notes = coachReport(this.pos, this.me, last, prev, { coming: settings.coming }); } catch (e) { this.notes = []; }
   }
   userMove(m, animate) {
     this.flash = null;
@@ -342,14 +342,24 @@ class PlaySession {
     const myTurn = !this.over && pos.turn === this.me && !this.thinking;
     if (settings.control) m.control = controlMap(pos, this.me);
     if (myTurn && settings.danger) {
-      for (const t of threatsTo(pos, this.me, 100)) { m.rings.push({ sq: t.sq, c: 'r' }); m.arrows.push([t.lva, t.sq, 'r']); }
+      for (const t of threatsTo(pos, this.me, 100)) { m.rings.push({ sq: t.sq, c: 'r' }); m.arrows.push([t.by, t.sq, 'r']); }
       for (const n2 of this.notes) if (n2.kind === 'danger' && n2.arrows) for (const a of n2.arrows) if (!m.arrows.some(x => x[0] === a[0] && x[1] === a[1])) m.arrows.push(a);
+    }
+    // Amber: not a loss yet, but one move away. Two at most -- the board has to
+    // stay readable, and the rest are usually the same idea again.
+    if (myTurn && settings.coming) {
+      for (const c of comingThreats(pos, this.me).slice(0, 2)) {
+        m.arrows.push([c.move.from, c.move.to, 'y']);
+        for (const s of c.squares) if (!m.rings.some(r => r.sq === s && r.c === 'r')) m.rings.push({ sq: s, c: 'y' });
+      }
     }
     if (this.focusNote) {
       const fnote = this.focusNote;
-      for (const s of fnote.squares || []) m.rings.push({ sq: s, c: fnote.kind === 'danger' ? 'r' : fnote.kind === 'chance' ? 'g' : 'b' });
-      for (const s of fnote.shown || []) m.rings.push({ sq: s, c: 'g' });
-      for (const a of fnote.arrows || []) m.arrows.push(a);
+      const c = fnote.kind === 'danger' ? 'r' : fnote.kind === 'chance' ? 'g' : fnote.kind === 'coming' ? 'y' : 'b';
+      const ring = (sq, col) => { if (!m.rings.some(r => r.sq === sq && r.c === col)) m.rings.push({ sq, c: col }); };
+      for (const s of fnote.squares || []) ring(s, c);
+      for (const s of fnote.shown || []) ring(s, 'g');
+      for (const a of fnote.arrows || []) if (!m.arrows.some(x => x[0] === a[0] && x[1] === a[1])) m.arrows.push(a);
     }
     if (this.hint && this.hint.data) {
       const d = this.hint.data;
