@@ -142,21 +142,30 @@ function comingThreats(pos, color, minGain = 100) {
   pos.makeNull();
   const theirs = pos.legalMoves();
   for (const m of theirs) {
+    // Taking a piece that is already hanging is what "Show danger" is drawing.
+    // Warning about it again, on the same line in another colour, only crowds
+    // the board: that square is dealt with before any of this matters.
+    if (m.captured && already.has(victimSquare(m))) continue;
     pos.make(m);
     const hit = threatsTo(pos, color, minGain).filter(t => !already.has(t.sq));
     let keep = null;
     if (hit.length) {
-      const worst = hit.reduce((a, t) => Math.max(a, t.gain), 0);
+      // They will not play a move that simply loses material, however much it
+      // would threaten, because taking the piece both wins and ends the threat.
       const back = threatsTo(pos, them, 1).find(t => t.sq === m.to);
-      if (!back || back.gain < worst) keep = { squares: hit.map(t => t.sq), gain: worst };
+      if (!back || back.gain <= 0) keep = { squares: hit.map(t => t.sq), gain: hit.reduce((a, t) => Math.max(a, t.gain), 0) };
     }
     pos.unmake(m);
     // san() needs the position the move is played from, so it waits for the unmake
     if (keep) out.push(Object.assign({ move: m, san: pos.san(m, theirs) }, keep));
   }
   pos.unmakeNull();
-  // Two pieces at once first -- that's the one you may not be able to answer.
-  out.sort((a, b) => (b.squares.length - a.squares.length) || (b.gain - a.gain));
+  // Biggest piece at risk first: a knight about to attack your queen matters
+  // more than a move that hits two pawns, even though the second is a fork.
+  // Hitting two pieces breaks a tie, and then a check, because a check that
+  // also hits something is the same idea shown more clearly.
+  const chk = c => c.san.endsWith('+') ? 1 : 0;
+  out.sort((a, b) => (b.gain - a.gain) || (b.squares.length - a.squares.length) || (chk(b) - chk(a)));
   const seen = new Set(), keep = [];
   for (const c of out) {
     const k = c.squares.slice().sort((x, y) => x - y).join(',');
@@ -683,7 +692,9 @@ function classifyMoves(pos, moves, me) {
     const tr = threatsTo(after, me, 100);
     if (tr.some(t => t.sq === m.to)) return { move: m, unsafe: true, why: 'can be captured there' };
     const left = tr.filter(t => t.gain >= 200 && !before.has(t.sq));
-    if (left.length) return { move: m, unsafe: true, why: `leaves your ${pName(left[0].piece)} on ${sqName(left[0].sq)} in danger` };
+    // `cost` marks the other kind of unsafe: the square itself is fine, it is
+    // something you leave behind that falls. The board colours the two apart.
+    if (left.length) return { move: m, unsafe: true, cost: true, why: `leaves your ${pName(left[0].piece)} on ${sqName(left[0].sq)} in danger` };
     return { move: m, unsafe: false };
   });
 }

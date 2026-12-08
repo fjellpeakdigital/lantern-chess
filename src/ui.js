@@ -1108,7 +1108,8 @@ function screenGame(two) {
       key('', 'background: rgba(230,160,40,.35); border: 2px solid #d69a28', 'What it would attack')));
     if (settings.safeDots) legendBox.append(h('div', { class: 'legend', 'aria-label': 'Safe-move colors key' },
       key('dot-i', 'background: rgba(38,150,80,.85)', 'Safe square'),
-      key('dot-i', 'background: rgba(214,45,35,.85)', 'You could lose the piece there')));
+      key('dot-i', 'background: rgba(214,45,35,.85)', 'You could lose the piece there'),
+      key('dot-i', 'background: rgba(214,154,40,.9)', 'Leaves another piece in danger')));
     banner.textContent = '';
     if (s.viewing != null) banner.append(h('div', { class: 'viewing' }, h('span', null, `Looking at move ${Math.floor(s.viewing / 2) + 1}`), h('button', { type: 'button', class: 'btn small', onclick: () => { s.viewing = null; render(s); } }, 'Back to the game')));
     // status

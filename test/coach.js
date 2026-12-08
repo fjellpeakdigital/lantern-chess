@@ -11,9 +11,15 @@ p = P('r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5');
 console.log(' threats to white:', E.threatsTo(p, E.WHITE).map(x=>E.sqName(x.sq)));
 t('hanging Ne5 found', E.threatsTo(p, E.WHITE).map(x=>E.sqName(x.sq)).join()==='e5');
 // threats that take a move to set up
-p = P('r1bqkbnr/pppp1ppp/2n5/1N2p3/4P3/8/PPPP1PPP/R1BQKBNR b KQkq - 0 1');
+p = P('r3k3/8/8/3N4/8/8/8/4K3 b - - 0 1');
 let ct = E.comingThreats(p, E.BLACK);
-t('Nc7 fork seen a move early', ct.length === 1 && E.sqName(ct[0].move.to) === 'c7' && ct[0].squares.map(E.sqName).join() === 'a8');
+t('Nc7 fork seen a move early', ct.length === 1 && ct[0].san === 'Nc7+' && ct[0].squares.map(E.sqName).join() === 'a8');
+// the same jump, but here Qxc7 answers it, so it is not a threat at all
+p = P('r1bqkbnr/pppp1ppp/2n5/1N2p3/4P3/8/PPPP1PPP/R1BQKBNR b KQkq - 0 1');
+t('a move that loses material is not a threat', !E.comingThreats(p, E.BLACK).some(c => E.sqName(c.move.to) === 'c7'));
+// taking something already hanging is Show danger's news, not this
+p = P('3qk2r/3b1p2/1p3n2/rP1P1NQp/1R6/4B1P1/P1N1P1BP/R5K1 w - - 0 1');
+t('b5 is already in danger, so Bxb5 is not drawn again', !E.comingThreats(p, E.WHITE).some(c => E.sqName(c.move.to) === 'b5'));
 t('start position has nothing coming', E.comingThreats(P(E.START_FEN), E.WHITE).length === 0);
 // Na5 and Nd4 both attack the loose b3 pawn, but a5 drops the knight to bxa5
 p = P('6k1/8/2n5/8/1P6/1P6/8/6K1 w - - 0 1');
@@ -24,14 +30,22 @@ t('Na5 hangs the knight, so it is not a threat', !ct.includes('a5'));
 p = P('r1bqkb1r/ppp2ppp/2np1n2/4N3/4P3/3P4/PPP2PPP/RNBQKB1R w KQkq - 0 5');
 t('already-hanging piece is not listed as coming', !E.comingThreats(p, E.WHITE).some(c => c.squares.includes(E.sqFrom('e5'))));
 // the coach note for it, which only appears when the player asked for it
-p = P('r1bqkbnr/pppp1ppp/2n5/1N2p3/4P3/8/PPPP1PPP/R1BQKBNR b KQkq - 0 1');
+p = P('r3k3/8/8/3N4/8/8/8/4K3 b - - 0 1');
 t('no coming note unless asked for', !E.coachReport(p, E.BLACK, null, null).some(n => n.kind === 'coming'));
 let cn = E.coachReport(p, E.BLACK, null, null, { coming: true }).find(n => n.kind === 'coming');
-t('coming note names the move and what it hits', !!cn && cn.text.includes('Nxc7+') && cn.text.includes('rook on a8'));
+t('coming note names the move and what it hits', !!cn && cn.text.includes('Nc7+') && cn.text.includes('rook on a8'));
 t('coming note points an amber arrow at the move', !!cn && cn.arrows[0][2] === 'y' && E.sqName(cn.arrows[0][1]) === 'c7');
 // a checkmate threat outranks it
 p = P('4r1k1/5ppp/8/8/8/8/R4PPP/6K1 w - - 0 1');
 t('checkmate threat leaves the coming note out', !E.coachReport(p, E.WHITE, null, null, { coming: true }).some(n => n.kind === 'coming'));
+// the two kinds of unsafe move are told apart, so the board can colour them
+// differently: Qg7 is a perfectly safe square, it just drops the knight on f5
+p = P('3qk2r/3b1p2/1p3n2/rP1P1NQp/1R6/4B1P1/P1N1P1BP/R5K1 w - - 0 1');
+let cm = E.classifyMoves(p, p.legalMoves().filter(m => m.from === E.sqFrom('g5')), E.WHITE);
+const at = n => cm.find(c => E.sqName(c.move.to) === n);
+t('Qg7 is flagged as costing a piece elsewhere', at('g7').unsafe && at('g7').cost === true);
+t('Qg6 is flagged as the queen being taken there', at('g6').unsafe && !at('g6').cost);
+t('Qf4 is safe', !at('f4').unsafe && !at('f4').cost);
 // mate threats
 p = P('4r1k1/5ppp/8/8/8/8/R4PPP/6K1 w - - 0 1');
 t('back rank threat Re1#', E.mateThreats(p).map(x=>x.san).join()==='Re1#');
