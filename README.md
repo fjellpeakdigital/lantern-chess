@@ -105,10 +105,14 @@ resolvable from this folder or from the path in `MIN_MODULES`. Without them the 
 fails. The two builds differ in size only (roughly 150 KB minified against 350 KB plain);
 both are a single file that needs nothing else.
 
-`node build.js` also writes four small files next to the page, which together are what
-lets a phone or tablet install it: `manifest.webmanifest` (the name, colours and icons),
-`sw.js` (a service worker that keeps the page on the device, named after a hash of the
-page so a new build retires the old copy), and `icon.svg` with `icon-maskable.svg`. The
+`node build.js` also writes the handful of files that let a phone or tablet install it:
+`manifest.webmanifest` (the name, colours and icons), `sw.js` (a service worker that keeps
+the page on the device, named after a hash of the page so a new build retires the old
+copy), and the icons. The icons are drawn from the same shapes as the favicon -- two SVGs
+for anything that can scale a vector, and four PNGs, because iOS ignores SVG icons and
+some Android launchers would rather have pixels. The PNGs are rasterised by build.js
+itself, so the lantern is still described in exactly one place and there is no binary
+file in the repository waiting to drift out of step with it. The
 page links them but never depends on them -- opened from a file it registers nothing, and
 `dist/index.html` on its own is still the whole program.
 
