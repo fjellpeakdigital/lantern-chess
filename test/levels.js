@@ -3,12 +3,26 @@
 // model makes it easy to get wrong -- a level that slips too rarely or too
 // cheaply quietly becomes as strong as the next one up.
 //
-//   node test/levels.js [games-per-pair] [ms-per-move]
+// Four games a pair was enough when every rung beat the one below it 100% of
+// the time. The rungs are deliberately close now, around 70-80%, so a four
+// game sample says almost nothing: a rung that truly wins 7 games in 10 comes
+// out at or below half the points often enough to fail this on a good build.
+// Hence twelve. It takes a few minutes, which is why CI runs it in a job of
+// its own that does not hold up a deploy.
+//
+// The levels are told to think for a tenth of their real time rather than all
+// being flattened to one budget. Thinking time is one of the three things that
+// separate the rungs, alongside the depth cap and slip, and flattening it hid
+// the difference: Beginner and Casual came out level because Casual could not
+// use the 500 ms it really gets. The floor is low for the same reason: at 40 ms
+// the bottom two rungs both hit it and came out level again.
+//
+//   node test/levels.js [games-per-pair] [time-divisor]
 const E = require('./load')(['engine.js', 'search.js']);
 const { Position, START_FEN, LEVELS, WHITE, uci } = E;
 
-const PAIR_GAMES = +(process.argv[2] || 4);
-const MS = +(process.argv[3] || 40);
+const PAIR_GAMES = +(process.argv[2] || 12);
+const SCALE = +(process.argv[3] || 10);
 
 function play(a, b, seed) {
   let s = seed >>> 0;
@@ -16,7 +30,7 @@ function play(a, b, seed) {
   const pos = new Position(START_FEN);
   const keys = [pos.key()];
   const saved = LEVELS.map(L => L.time);
-  LEVELS.forEach(L => { L.time = MS; });
+  LEVELS.forEach((L, i) => { L.time = Math.max(25, Math.round(saved[i] / SCALE)); });
   try {
     for (let ply = 0; ply < 220; ply++) {
       const st = pos.status(keys);

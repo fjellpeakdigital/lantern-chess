@@ -400,8 +400,8 @@ class Searcher {
 const LEVELS = [
   { name: 'Beginner', blurb: 'Lets a lot go by, and often leaves something you can take. Great for your first games.', depth: 2, q: true, time: 300, slip: 0.7, slipMax: 700, vary: 30 },
   { name: 'Casual', blurb: 'Takes the big things you leave, but still lets plenty go.', depth: 3, q: true, time: 500, slip: 0.65, slipMax: 650, vary: 25 },
-  { name: 'Steady', blurb: 'Punishes loose pieces. Slips only now and then.', depth: 4, q: true, time: 800, slip: 0.12, slipMax: 200, vary: 20 },
-  { name: 'Sharp', blurb: 'Looks several moves ahead. A real fight for a beginner.', depth: 6, q: true, time: 1200, slip: 0.04, slipMax: 120, vary: 15 },
+  { name: 'Steady', blurb: 'Sees more and takes more, but still gives you chances.', depth: 4, q: true, time: 800, slip: 0.56, slipMax: 560, vary: 20 },
+  { name: 'Sharp', blurb: 'Looks several moves ahead, and gives away much less.', depth: 6, q: true, time: 1200, slip: 0.5, slipMax: 500, vary: 15 },
   { name: 'Toughest', blurb: 'Plays the best move it can find, every time.', depth: 64, q: true, time: 1800, slip: 0, slipMax: 0, vary: 8 },
 ];
 
