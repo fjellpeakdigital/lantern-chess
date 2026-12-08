@@ -914,9 +914,17 @@ class Searcher {
 // piece-dropping ones. Beginner's slipMax of 700 lets a rook go but never a
 // queen, which is the line between a game a child can win and one they are
 // handed.
+//
+// The other thing to know is that slip compounds, hard. Two levels identical
+// but for slip .55 against slip .7 is not a close match, it is 0 wins in 24.
+// So neighbouring rungs have to sit close together or the lower one cannot
+// win a game: .65 against .7 is about 80%, .60 against .7 is already 100%.
+// That is why Casual is only .05 below Beginner despite also having an extra
+// ply of search. Measure a rung against its neighbour after changing either,
+// because the useful range is much narrower than it looks.
 const LEVELS = [
   { name: 'Beginner', blurb: 'Lets a lot go by, and often leaves something you can take. Great for your first games.', depth: 2, q: true, time: 300, slip: 0.7, slipMax: 700, vary: 30 },
-  { name: 'Casual', blurb: 'Takes what you leave hanging, but still misses a lot.', depth: 3, q: true, time: 500, slip: 0.3, slipMax: 300, vary: 25 },
+  { name: 'Casual', blurb: 'Takes the big things you leave, but still lets plenty go.', depth: 3, q: true, time: 500, slip: 0.65, slipMax: 650, vary: 25 },
   { name: 'Steady', blurb: 'Punishes loose pieces. Slips only now and then.', depth: 4, q: true, time: 800, slip: 0.12, slipMax: 200, vary: 20 },
   { name: 'Sharp', blurb: 'Looks several moves ahead. A real fight for a beginner.', depth: 6, q: true, time: 1200, slip: 0.04, slipMax: 120, vary: 15 },
   { name: 'Toughest', blurb: 'Plays the best move it can find, every time.', depth: 64, q: true, time: 1800, slip: 0, slipMax: 0, vary: 8 },
