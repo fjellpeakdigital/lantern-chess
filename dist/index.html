@@ -7,6 +7,9 @@
 <meta name="description" content="Learn chess from scratch: lessons on the rules, reading the board, planning and spotting danger, then play the computer with a coach.">
 <meta name="theme-color" content="#263045">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23263045%22%2F%3E%3Crect%20x%3D%2219%22%20y%3D%2211%22%20width%3D%2226%22%20height%3D%227%22%20rx%3D%223%22%20fill%3D%22%23f3c35a%22%2F%3E%3Crect%20x%3D%2217%22%20y%3D%2218%22%20width%3D%2230%22%20height%3D%2233%22%20rx%3D%227%22%20fill%3D%22%23ffe3a0%22%20stroke%3D%22%23f3c35a%22%20stroke-width%3D%223%22%2F%3E%3Cpath%20d%3D%22M32%2025c5%206%207%209%207%2013a7%207%200%200%201-14%200c0-4%202-7%207-13z%22%20fill%3D%22%23ea7d2c%22%2F%3E%3Crect%20x%3D%2219%22%20y%3D%2251%22%20width%3D%2226%22%20height%3D%227%22%20rx%3D%223%22%20fill%3D%22%23f3c35a%22%2F%3E%3C%2Fsvg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-title" content="Lantern Chess">
 <style>
 :root {
   --bg: #f5f0e6; --card: #fffdf8; --ink: #24212b; --muted: #6a6472; --line: #e2d9c8;
@@ -5185,6 +5188,12 @@ if (typeof document !== 'undefined') {
   else boot();
 }
 
+</script>
+<script>
+// Only on a real site. Opened straight from a file there is nothing to register,
+// and the page works offline anyway because everything it needs is already here.
+if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
+  addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
 </script>
 </body>
 </html>

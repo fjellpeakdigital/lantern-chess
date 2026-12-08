@@ -53,6 +53,14 @@ for and nothing to leak.
 
 - **Download [`dist/index.html`](dist/index.html)** and put it wherever you like: a USB
   stick, a shared drive, a classroom laptop. It is the whole program.
+- **Install it on a phone or tablet.** Open
+  <https://fjellpeakdigital.github.io/lantern-chess/> in Chrome on Android and pick
+  **Install app** from the browser menu. It lands on the home screen with its own icon,
+  opens without browser chrome around it, and works with no signal afterwards, because the
+  whole page is kept on the device. Progress saves normally too, which it cannot do when
+  the file is opened straight off a USB stick. There is no app store in the way and
+  nothing for anyone to approve: it installs from the page itself. On an iPad the same
+  thing is **Share -> Add to Home Screen**.
 - **Check a machine before you trust it.** [`dist/check.html`](dist/check.html) is a
   second self-contained page that answers "will this actually work here?" on a device you
   cannot test from your desk. Open it on the target machine and leave it for half a
@@ -96,6 +104,13 @@ dist/ if it has a syntax error.
 resolvable from this folder or from the path in `MIN_MODULES`. Without them the command
 fails. The two builds differ in size only (roughly 150 KB minified against 350 KB plain);
 both are a single file that needs nothing else.
+
+`node build.js` also writes four small files next to the page, which together are what
+lets a phone or tablet install it: `manifest.webmanifest` (the name, colours and icons),
+`sw.js` (a service worker that keeps the page on the device, named after a hash of the
+page so a new build retires the old copy), and `icon.svg` with `icon-maskable.svg`. The
+page links them but never depends on them -- opened from a file it registers nothing, and
+`dist/index.html` on its own is still the whole program.
 
 ## Testing
 

@@ -1,0 +1,24 @@
+{
+  "name": "Lantern Chess",
+  "short_name": "Lantern",
+  "description": "Learn chess from scratch, then play the computer with a coach.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#263045",
+  "theme_color": "#263045",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
