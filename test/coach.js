@@ -46,6 +46,30 @@ const at = n => cm.find(c => E.sqName(c.move.to) === n);
 t('Qg7 is flagged as costing a piece elsewhere', at('g7').unsafe && at('g7').cost === true);
 t('Qg6 is flagged as the queen being taken there', at('g6').unsafe && !at('g6').cost);
 t('Qf4 is safe', !at('f4').unsafe && !at('f4').cost);
+// a square where the piece comes off but material stays level is a trade: not a
+// loss, and not the quiet safety green promises
+// (the Na3 square from a real game -- Bxa3 bxa3 swaps knight for bishop)
+p = P('r1bqkbnr/ppp2pp1/2n1p2p/3p4/2N5/2P1P3/PP1P1PPP/R1BQKBNR w KQkq - 0 5');
+cm = E.classifyMoves(p, p.legalMoves().filter(m => m.from === E.sqFrom('c4')), E.WHITE);
+t('Na3 is a trade, not a safe square', at('a3').trade === true && !at('a3').unsafe);
+t('Nd6 is still a plain loss', at('d6').unsafe && !at('d6').trade);
+// the same idea the other way round: we capture first, so it is not a loss
+p = P('rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2');
+cm = E.classifyMoves(p, p.legalMoves().filter(m => m.from === E.sqFrom('e4')), E.WHITE);
+t('exd5 is a trade, not a blunder', at('d5').trade === true && !at('d5').unsafe);
+// winning material outright stays plain good, even when they recapture
+p = P('3qk3/8/8/3R4/8/8/8/4K3 w - - 0 1');
+cm = E.classifyMoves(p, p.legalMoves().filter(m => m.from === E.sqFrom('d5')), E.WHITE);
+t('Rxd8 wins a queen, so it is not a trade', !at('d8').trade && !at('d8').unsafe);
+// a capture they would never make leaves the square safe, not a trade
+p = P('4k3/8/8/8/4q3/5P2/8/4K1N1 w - - 0 1');
+cm = E.classifyMoves(p, p.legalMoves().filter(m => m.from === E.sqFrom('g1')), E.WHITE);
+t('Ne2 is safe: Qxe2 only loses them the queen', !at('e2').trade && !at('e2').unsafe);
+// en passant: the pawn that can be taken is not standing on the landing square,
+// so looking only at where they land misses it and calls e4 safe
+p = P('4k3/8/8/8/5p2/8/3PP3/4K3 w - - 0 1');
+cm = E.classifyMoves(p, p.legalMoves().filter(m => m.from === E.sqFrom('e2')), E.WHITE);
+t('e4 is a trade: fxe3 takes the pawn en passant', at('e4').trade === true);
 // mate threats
 p = P('4r1k1/5ppp/8/8/8/8/R4PPP/6K1 w - - 0 1');
 t('back rank threat Re1#', E.mateThreats(p).map(x=>x.san).join()==='Re1#');

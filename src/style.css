@@ -178,6 +178,8 @@ table.values td:last-child { text-align: right; font-weight: 700; }
 .dot.cap.bad { background: transparent; border-color: rgba(214,45,35,.8); }
 .dot.cost { background: rgba(214,154,40,.8); }
 .dot.cap.cost { background: transparent; border-color: rgba(214,154,40,.85); }
+.dot.trade { background: rgba(48,110,214,.75); }
+.dot.cap.trade { background: transparent; border-color: rgba(48,110,214,.8); }
 .dot.good { background: rgba(38,150,80,.75); }
 .dot.cap.good { background: transparent; border-color: rgba(38,150,80,.8); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin: 2px 0 6px; }

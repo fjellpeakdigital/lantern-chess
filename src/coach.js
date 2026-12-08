@@ -74,6 +74,24 @@ function exchangeOn(pos, sq, depth = 0) {
   return best;
 }
 
+// Best the side to move can get by STARTING an exchange on `sq`, even when it
+// only breaks even or costs them a little. exchangeOn() answers "can they win
+// material here?", so it stops at zero -- and that hides an even swap, which is
+// exactly the thing we want to be able to name. null when nothing attacks `sq`.
+function captureOn(pos, sq) {
+  let best = null;
+  for (const m of pos.legalMoves(true)) {
+    if (!m.captured || victimSquare(m) !== sq) continue;
+    let g = VALUE[m.captured & 7];
+    if (m.promo) g += VALUE[m.promo & 7] - VALUE[PAWN];
+    pos.make(m);
+    const v = g - exchangeOn(pos, m.to); // en passant lands away from the victim
+    pos.unmake(m);
+    if (best === null || v > best) best = v;
+  }
+  return best;
+}
+
 // Fallback for the one position we cannot play out: it is our move and we are
 // in check, so the opponent cannot be handed the move to see what they'd take.
 // Static exchange only -- blind to pins, but the check is the real news anyway.
@@ -687,14 +705,23 @@ function classifyMoves(pos, moves, me) {
     const after = pos.clone(); after.make(m);
     if (after.legalMoves().length === 0) return { move: m, unsafe: false };
     if (matesInOne(after).length) return { move: m, unsafe: true, why: 'allows checkmate' };
-    // One pass covers both "this square isn't safe" (en passant included) and
-    // "something else is left hanging".
-    const tr = threatsTo(after, me, 100);
-    if (tr.some(t => t.sq === m.to)) return { move: m, unsafe: true, why: 'can be captured there' };
-    const left = tr.filter(t => t.gain >= 200 && !before.has(t.sq));
+    // Both halves of the exchange count: what the move wins on the way in, and
+    // what they win back on the same square. Taking a pawn and losing a pawn is
+    // a trade, not a loss, and the dot has to say so.
+    let won = m.captured ? VALUE[m.captured & 7] : 0;
+    if (m.promo) won += VALUE[m.promo & 7] - VALUE[PAWN];
+    const back = captureOn(after, m.to);
+    const net = back === null ? won : won - back;
+    if (net <= -100) return { move: m, unsafe: true, why: 'can be captured there' };
     // `cost` marks the other kind of unsafe: the square itself is fine, it is
-    // something you leave behind that falls. The board colours the two apart.
+    // something you leave behind that falls. Louder than an even swap, so it
+    // goes first. The board colours the two apart.
+    const left = threatsTo(after, me, 100).filter(t => t.sq !== m.to && t.gain >= 200 && !before.has(t.sq));
     if (left.length) return { move: m, unsafe: true, cost: true, why: `leaves your ${pName(left[0].piece)} on ${sqName(left[0].sq)} in danger` };
+    // Material stays level but the piece really does come off: a trade, which is
+    // neither a loss nor the quiet safety green promises. `back > -100` drops the
+    // captures they would never make, where taking costs them a piece.
+    if (back !== null && back > -100 && net < 100) return { move: m, unsafe: false, trade: true, why: 'an even trade' };
     return { move: m, unsafe: false };
   });
 }

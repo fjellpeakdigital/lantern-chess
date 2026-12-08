@@ -275,7 +275,7 @@ class Board {
       if (ln) inner += `<span class="lantern${ln.lit ? ' lit' : ''}"></span>`;
       if (rings[s]) for (const c of rings[s]) inner += `<span class="ring ${c}"></span>`;
       const d = dots.get(s);
-      if (d) inner += `<span class="dot${d.cap ? ' cap' : ''}${d.bad ? ' bad' : d.cost ? ' cost' : d.good ? ' good' : ''}"></span>`;
+      if (d) inner += `<span class="dot${d.cap ? ' cap' : ''}${d.bad ? ' bad' : d.cost ? ' cost' : d.trade ? ' trade' : d.good ? ' good' : ''}"></span>`;
       if (m.label && m.label[s]) inner += `<span class="mk">${m.label[s]}</span>`;
       el.innerHTML = inner;
       let label = sqName(s);
@@ -372,7 +372,8 @@ class MoveInput {
       cl.forEach((c, i) => {
         this.dots[i].bad = c.unsafe && !c.cost;
         this.dots[i].cost = !!c.cost;
-        this.dots[i].good = !c.unsafe;
+        this.dots[i].trade = !!c.trade;
+        this.dots[i].good = !c.unsafe && !c.trade;
         this.dots[i].why = c.why;
       });
     }
